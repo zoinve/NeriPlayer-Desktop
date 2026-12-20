@@ -86,7 +86,8 @@ jobs:
             librsvg2-dev \
             patchelf \
             libasound2-dev \
-            rpm
+            rpm \
+            xdg-utils
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
