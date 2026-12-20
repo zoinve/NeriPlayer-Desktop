@@ -1,0 +1,201 @@
+name: Release Linux aarch64
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: Branch, tag, or commit SHA to release
+        required: true
+        default: main
+        type: string
+      release_tag:
+        description: Existing or new GitHub release tag (leave empty to generate one)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-linux-aarch64-${{ inputs.target_ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Linux aarch64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      release_tag: ${{ steps.metadata.outputs.release_tag }}
+      release_title: ${{ steps.metadata.outputs.release_title }}
+      target_sha: ${{ steps.metadata.outputs.target_sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ inputs.target_ref }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Generate release metadata
+        id: metadata
+        shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          target_sha="$(git rev-parse HEAD)"
+          if [[ -n "$INPUT_RELEASE_TAG" ]]; then
+            release_tag="$INPUT_RELEASE_TAG"
+          else
+            build_timestamp="$(TZ=Asia/Taipei date +%m%d%H%M)"
+            release_tag="NeriPlayer-linux-aarch64-${target_sha:0:7}.${build_timestamp}"
+          fi
+          release_title="NeriPlayer Linux aarch64 ${release_tag#NeriPlayer-linux-aarch64-}"
+          {
+            echo "release_tag=$release_tag"
+            echo "release_title=$release_title"
+            echo "target_sha=$target_sha"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check version consistency
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+          const cargoToml = fs.readFileSync('src-tauri/Cargo.toml', 'utf8')
+          const cargoLock = fs.readFileSync('src-tauri/Cargo.lock', 'utf8')
+          const cargoVersion = cargoToml.match(/^version\s*=\s*"([^"]+)"/m)?.[1]
+          const lockVersion = cargoLock.match(
+            /\[\[package\]\]\s+name = "neri-player-desktop"\s+version = "([^"]+)"/m,
+          )?.[1]
+          if (cargoVersion !== packageJson.version || lockVersion !== packageJson.version) {
+            throw new Error(`version mismatch: package=${packageJson.version}, cargo=${cargoVersion}, lock=${lockVersion}`)
+          }
+          NODE
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libasound2-dev \
+            rpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
+        with:
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Linux packages
+        run: >-
+          pnpm tauri build --ci
+          --target aarch64-unknown-linux-gnu
+          --bundles deb,rpm,appimage
+          -- --locked
+
+      - name: Validate and stage artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_root="src-tauri/target/aarch64-unknown-linux-gnu/release/bundle"
+          mkdir -p release-assets
+          shopt -s nullglob
+          deb_packages=("$bundle_root"/deb/*.deb)
+          rpm_packages=("$bundle_root"/rpm/*.rpm)
+          app_images=("$bundle_root"/appimage/*.AppImage)
+          (( ${#deb_packages[@]} > 0 ))
+          (( ${#rpm_packages[@]} > 0 ))
+          (( ${#app_images[@]} > 0 ))
+          for package in "${deb_packages[@]}"; do
+            dpkg-deb --info "$package" >/dev/null
+            cp "$package" release-assets/
+          done
+          for package in "${rpm_packages[@]}"; do
+            rpm -qip "$package" >/dev/null
+            cp "$package" release-assets/
+          done
+          for app_image in "${app_images[@]}"; do
+            chmod +x "$app_image"
+            tar -C "$(dirname "$app_image")" -czf \
+              "release-assets/$(basename "$app_image").tar.gz" \
+              "$(basename "$app_image")"
+          done
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: NeriPlayer-linux-aarch64-${{ steps.metadata.outputs.release_tag }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  release:
+    name: Publish Linux aarch64 Release
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release target
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.build.outputs.target_sha }}
+          fetch-depth: 0
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: NeriPlayer-linux-aarch64-${{ needs.build.outputs.release_tag }}
+          path: release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          RELEASE_TITLE: ${{ needs.build.outputs.release_title }}
+          TARGET_SHA: ${{ needs.build.outputs.target_sha }}
+        run: |
+          set -euo pipefail
+          notes="$(mktemp)"
+          {
+            echo "Linux aarch64 (ARM64) packages for NeriPlayer."
+            echo
+            echo "Target commit: \`$TARGET_SHA\`"
+            echo
+            echo "Assets include Debian, RPM, AppImage, and SHA256SUMS.txt."
+          } > "$notes"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+            gh release edit "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes-file "$notes"
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --target "$TARGET_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes-file "$notes" \
+              --latest
+          fi
