@@ -3,7 +3,9 @@
  * 对齐 Android: 编辑歌词 / 偏移写入 SongItem 后触发同步
  */
 import { invoke } from '@tauri-apps/api/core'
-import type { TrackInfo } from '@/stores/player'
+import { persistUserData } from '@/modules/persistence/userData'
+import { originalOf } from '@/modules/mods/app/labels'
+import type { TrackInfo } from '@/types/track'
 import { createLogger } from '@/utils/logger'
 
 const log = createLogger('sync-track-payload')
@@ -14,10 +16,14 @@ function inferTrackSource(trackId: string, source?: string | null): string {
   if (trackId.startsWith('qq:')) return 'qq'
   if (trackId.startsWith('bilibili:')) return 'bilibili'
   if (trackId.startsWith('youtube:')) return 'youtube'
+  if (trackId.startsWith('subsonic:')) return 'subsonic'
+  if (trackId.startsWith('mod:')) return 'mod'
   return 'local'
 }
 
-export function toBackendTrack(track: TrackInfo) {
+export function toBackendTrack(shown: TrackInfo) {
+  // 模组改过的歌名只用来显示
+  const track = originalOf(shown)
   return {
     id: track.id,
     title: track.title,
@@ -89,7 +95,7 @@ export async function persistTrackSyncPayload(
 ): Promise<number> {
   if (!track?.id) return 0
   try {
-    const updated = await invoke<number>('update_playlist_track', {
+    const updated = await persistUserData<number>('update_playlist_track', {
       playlistId: playlistId ?? null,
       track: toBackendTrack(track),
     })
@@ -97,5 +103,15 @@ export async function persistTrackSyncPayload(
   } catch (e) {
     log.warn('persistTrackSyncPayload failed:', e)
     return 0
+  }
+}
+
+/** 歌词编辑另记一份覆盖记录：不在任何歌单里的歌也能同步出去（对齐 Android SyncLyricOverrideStore） */
+export async function recordLyricOverride(track: TrackInfo | null | undefined): Promise<void> {
+  if (!track?.id) return
+  try {
+    await invoke('record_lyric_override', { track: toBackendTrack(track) })
+  } catch (e) {
+    log.warn('recordLyricOverride failed:', e)
   }
 }

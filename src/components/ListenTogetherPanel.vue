@@ -1,13 +1,58 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useListenTogetherStore } from '@/stores/listenTogether'
+import {
+  LT_NICKNAME_MAX_LENGTH,
+  isValidLtNickname,
+  parseLtInvite,
+  type ListenTogetherRoomSettings,
+} from '@/stores/listenTogether/protocol'
 import { useI18n } from 'vue-i18n'
+import { useLanStore } from '@/stores/lan'
+import LanLobby from './listen-together/LanLobby.vue'
+import LanRoomView from './listen-together/LanRoomView.vue'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const lt = useListenTogetherStore()
+const lan = useLanStore()
 const { t } = useI18n()
+
+// 「云端」「局域网」两个页签：打开时默认停在当前房间所属的页签，否则沿用上次的选择
+type PanelTab = 'cloud' | 'lan'
+const TAB_STORAGE_KEY = 'lt-panel-tab'
+const tab = ref<PanelTab>(localStorage.getItem(TAB_STORAGE_KEY) === 'lan' ? 'lan' : 'cloud')
+const tabTransition = ref('lt-pane-forward')
+const cloudBusy = computed(() => lt.isConnected || lt.connectionState === 'connecting' || !!lt.roomId)
+
+function selectTab(next: PanelTab) {
+  if (next === tab.value) return
+  tabTransition.value = next === 'lan' ? 'lt-pane-forward' : 'lt-pane-back'
+  tab.value = next
+  localStorage.setItem(TAB_STORAGE_KEY, next)
+}
+
+function handleTabKey(event: KeyboardEvent) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  selectTab(tab.value === 'cloud' ? 'lan' : 'cloud')
+}
+
+// 页签内容高度变化时由外层平滑过渡，而不是跳变
+const stageInner = ref<HTMLElement | null>(null)
+const stageHeight = ref<number | null>(null)
+let stageObserver: ResizeObserver | null = null
+watch(stageInner, element => {
+  stageObserver?.disconnect()
+  if (!element) return
+  stageObserver = new ResizeObserver(() => { stageHeight.value = element.offsetHeight })
+  stageObserver.observe(element)
+})
+// 编辑草稿不读取默认名回退，避免删空时被重新填入
+const nicknameDraft = ref(lt.nickname)
+const nicknameInvalid = computed(() => !isValidLtNickname(nicknameDraft.value))
+watch(nicknameDraft, value => { lt.nickname = value.trim() })
 
 function close() {
   emit('update:open', false)
@@ -20,8 +65,24 @@ function handleKeydown(event: KeyboardEvent) {
   close()
 }
 
-const joinRoomId = ref('')
-const pendingInvite = ref<{ roomId: string; joinSecret?: string } | null>(null)
+// 服务端只认带密钥的邀请，单独的房间号无法加入，因此入口只收邀请信息
+const inviteText = ref('')
+let autoFilledInvite = ''
+const invite = computed(() => parseLtInvite(inviteText.value))
+const inviteInvalid = computed(() => inviteText.value.trim() !== '' && !invite.value)
+
+type RoomSettingKey = keyof ListenTogetherRoomSettings
+
+const roomSettingOptions: { key: RoomSettingKey; title: string; desc: string }[] = [
+  { key: 'allowMemberControl', title: 'listen_together.allow_member_control', desc: 'listen_together.allow_member_control_desc' },
+  { key: 'autoPauseOnMemberChange', title: 'listen_together.auto_pause_on_change', desc: 'listen_together.auto_pause_on_change_desc' },
+  { key: 'shareAudioLinks', title: 'listen_together.share_audio_links', desc: 'listen_together.share_audio_links_desc' },
+]
+
+function toggleRoomSetting(key: RoomSettingKey, event: Event) {
+  lt.updateRoomSettings({ [key]: (event.target as HTMLInputElement).checked })
+}
+
 const nowTick = ref(Date.now())
 let nowTimer: ReturnType<typeof setInterval> | null = null
 const CONTROLLER_GRACE_PERIOD_MS = 10 * 60 * 1000
@@ -117,32 +178,29 @@ const connectedBanner = computed(() => {
 })
 
 function handleCreate() {
+  if (nicknameInvalid.value) return
+  lt.nickname = nicknameDraft.value.trim()
   lt.createRoom()
 }
 
 function handleJoin() {
-  if (!joinRoomId.value.trim()) return
-  const normalizedRoomId = joinRoomId.value.trim().toUpperCase()
-  const joinSecret = pendingInvite.value?.roomId === normalizedRoomId
-    ? pendingInvite.value.joinSecret
-    : undefined
-  lt.joinRoom(joinRoomId.value.trim(), joinSecret)
+  const target = invite.value
+  if (!target || nicknameInvalid.value) return
+  lt.nickname = nicknameDraft.value.trim()
+  // 邀请里的服务器只用于这次加入，不改写设置里的服务器地址
+  lt.joinRoom(target.roomId, target.joinSecret, target.baseUrl)
 }
 
 function handleLeave() {
   lt.leaveRoom()
 }
 
-// 剪贴板检测
+// 剪贴板里的新邀请只替换上次自动填入的内容，不覆盖用户手动输入
 async function checkClipboard() {
-  const invite = await lt.checkClipboardInvite()
-  pendingInvite.value = invite
-  if (invite) {
-    joinRoomId.value = invite.roomId
-    if (invite.baseUrl) {
-      lt.baseUrl = invite.baseUrl
-    }
-  }
+  if (inviteText.value.trim() && inviteText.value !== autoFilledInvite) return
+  const detected = await lt.checkClipboardInvite()
+  if (!detected || (inviteText.value.trim() && inviteText.value !== autoFilledInvite)) return
+  inviteText.value = autoFilledInvite = detected.link
 }
 
 function formatRelativeTime(timestamp?: number | null) {
@@ -161,7 +219,12 @@ function formatRelativeTime(timestamp?: number | null) {
 
 // 组件常驻挂载, 剪贴板检测跟随弹窗打开时机
 watch(() => props.open, (open) => {
-  if (open) checkClipboard()
+  if (open) {
+    if (lan.active) tab.value = 'lan'
+    else if (cloudBusy.value) tab.value = 'cloud'
+    nicknameDraft.value = lt.nickname
+    checkClipboard()
+  }
 })
 
 function checkClipboardWhenOpen() {
@@ -169,6 +232,7 @@ function checkClipboardWhenOpen() {
 }
 
 onMounted(() => {
+  void lan.init()
   nowTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 15_000)
@@ -178,6 +242,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stageObserver?.disconnect()
   if (nowTimer) clearInterval(nowTimer)
   window.removeEventListener('focus', checkClipboardWhenOpen)
   document.removeEventListener('keydown', handleKeydown)
@@ -202,8 +267,20 @@ onUnmounted(() => {
       <div class="lt-header-text">
         <h3>{{ t('listen_together.title') }}</h3>
         <div class="lt-status">
-          <span class="lt-status-dot" :style="{ background: statusColor }" />
-          <span class="lt-status-text">{{ statusText }}</span>
+          <template v-if="tab === 'cloud'">
+            <span class="lt-status-dot" :style="{ background: statusColor }" />
+            <span class="lt-status-text">{{ statusText }}</span>
+            <span v-if="lt.isConnected" class="lt-role-badge" :class="lt.role || ''">
+              {{ lt.isController ? t('listen_together.role_controller') : t('listen_together.role_listener') }}
+            </span>
+          </template>
+          <template v-else>
+            <span class="lt-status-dot" :style="{ background: lan.active ? 'var(--md-primary)' : 'var(--md-outline)' }" />
+            <span class="lt-status-text">{{ lan.active ? t('lan.in_room') : t('lan.same_network') }}</span>
+            <span v-if="lan.active" class="lt-role-badge" :class="{ controller: lan.isHost }">
+              {{ lan.isHost ? t('lan.host') : t('lan.member') }}
+            </span>
+          </template>
         </div>
       </div>
       <button class="lt-close" @click="close">
@@ -211,29 +288,109 @@ onUnmounted(() => {
       </button>
     </header>
 
+    <div class="lt-tabs" role="tablist" :aria-label="t('listen_together.title')" @keydown="handleTabKey">
+      <span class="lt-tabs-indicator" :class="tab" aria-hidden="true" />
+      <button
+        role="tab"
+        class="lt-tab"
+        :class="{ selected: tab === 'cloud' }"
+        :aria-selected="tab === 'cloud'"
+        :tabindex="tab === 'cloud' ? 0 : -1"
+        @click="selectTab('cloud')"
+      >
+        <span class="material-symbols-rounded">cloud</span>
+        {{ t('lan.tab_cloud') }}
+        <span v-if="cloudBusy" class="lt-tab-live" />
+      </button>
+      <button
+        role="tab"
+        class="lt-tab"
+        :class="{ selected: tab === 'lan' }"
+        :aria-selected="tab === 'lan'"
+        :tabindex="tab === 'lan' ? 0 : -1"
+        @click="selectTab('lan')"
+      >
+        <span class="material-symbols-rounded">wifi_tethering</span>
+        {{ t('lan.tab_lan') }}
+        <span v-if="lan.active" class="lt-tab-live" />
+      </button>
+    </div>
+
+    <div class="lt-stage" :style="stageHeight === null ? undefined : { height: `${stageHeight}px` }">
+    <div ref="stageInner" class="lt-stage-inner">
+    <Transition :name="tabTransition" mode="out-in">
+    <div v-if="tab === 'lan'" key="lan" class="lt-body">
+      <div v-if="cloudBusy && !lan.active" class="lt-banner warning">
+        <span class="material-symbols-rounded">block</span>
+        <div class="lt-banner-content">
+          <strong>{{ t('lan.cloud_active_title') }}</strong>
+          <small>{{ t('lan.cloud_active_desc') }}</small>
+        </div>
+      </div>
+      <Transition name="lan-fade" mode="out-in">
+        <LanRoomView v-if="lan.active" key="room" />
+        <LanLobby v-else-if="!cloudBusy" key="lobby" />
+      </Transition>
+    </div>
+
+    <div v-else key="cloud" class="lt-cloud">
     <!-- 未连接状态 -->
-    <div v-if="!lt.isConnected && lt.connectionState !== 'connecting'" class="lt-body">
+    <div v-if="lan.active" class="lt-body">
+      <div class="lt-banner warning">
+        <span class="material-symbols-rounded">block</span>
+        <div class="lt-banner-content">
+          <strong>{{ t('lan.lan_active_title') }}</strong>
+          <small>{{ t('lan.lan_active_desc') }}</small>
+        </div>
+      </div>
+    </div>
+    <div v-else-if="!lt.isConnected && lt.connectionState !== 'connecting' && !lt.roomId" class="lt-body">
       <div class="lt-field">
-        <label>{{ t('listen_together.nickname') }}</label>
-        <input v-model="lt.nickname" type="text" class="lt-input" maxlength="20" />
+        <label for="lt-nickname">{{ t('listen_together.nickname') }}</label>
+        <input
+          id="lt-nickname"
+          v-model="nicknameDraft"
+          type="text"
+          class="lt-input"
+          :maxlength="LT_NICKNAME_MAX_LENGTH"
+          :placeholder="t('listen_together.nickname_placeholder')"
+          :aria-invalid="nicknameInvalid"
+          :aria-describedby="nicknameInvalid ? 'lt-nickname-hint' : undefined"
+        />
+        <small v-if="nicknameInvalid" id="lt-nickname-hint" class="lt-field-hint error">
+          {{ t('listen_together.invalid_nickname') }}
+        </small>
       </div>
 
       <div class="lt-field">
-        <label>{{ t('listen_together.room_id') }}</label>
-        <input
-          v-model="joinRoomId"
-          type="text"
-          class="lt-input"
-          :placeholder="t('listen_together.room_id_placeholder')"
+        <label for="lt-invite">{{ t('listen_together.invite') }}</label>
+        <textarea
+          id="lt-invite"
+          v-model="inviteText"
+          class="lt-input lt-textarea"
+          rows="3"
+          spellcheck="false"
+          :placeholder="t('listen_together.invite_placeholder')"
+          :aria-invalid="inviteInvalid"
+          aria-describedby="lt-invite-hint"
         />
+        <small v-if="inviteInvalid" id="lt-invite-hint" class="lt-field-hint error">
+          {{ t('listen_together.invite_invalid') }}
+        </small>
+        <small v-else-if="invite" id="lt-invite-hint" class="lt-field-hint ready">
+          <span class="material-symbols-rounded">check_circle</span>
+          {{ invite.inviter
+            ? t('listen_together.invite_ready_from', { inviter: invite.inviter })
+            : t('listen_together.invite_ready') }}
+        </small>
       </div>
 
       <div class="lt-actions">
-        <button class="lt-btn primary" @click="handleCreate">
+        <button class="lt-btn primary" :disabled="nicknameInvalid" @click="handleCreate">
           <span class="material-symbols-rounded">add</span>
           {{ t('listen_together.create_room') }}
         </button>
-        <button class="lt-btn" :disabled="!joinRoomId.trim()" @click="handleJoin">
+        <button class="lt-btn" :disabled="!invite || nicknameInvalid" @click="handleJoin">
           <span class="material-symbols-rounded">login</span>
           {{ t('listen_together.join_room') }}
         </button>
@@ -242,30 +399,32 @@ onUnmounted(() => {
       <div v-if="lt.sessionError" class="lt-error">{{ lt.sessionError }}</div>
     </div>
 
-    <!-- 连接中 -->
-    <div v-else-if="lt.connectionState === 'connecting'" class="lt-body lt-center">
+    <!-- 连接中；房间还在但通道断开时（等下一次重连）也停在这里 -->
+    <div v-else-if="!lt.isConnected" class="lt-body lt-center">
       <span class="material-symbols-rounded spinning">progress_activity</span>
       <span>{{ lt.roomId ? t('listen_together.reconnecting') : t('listen_together.connecting') }}</span>
       <small class="lt-center-desc">
         {{ lt.roomId ? t('listen_together.reconnecting_desc') : t('listen_together.connecting_desc') }}
       </small>
+      <!-- 重连可能一直连不上，房间还在就要能退出 -->
+      <button v-if="lt.roomId" class="lt-btn danger lt-leave" @click="handleLeave">
+        <span class="material-symbols-rounded">logout</span>
+        {{ t('listen_together.leave_room') }}
+      </button>
     </div>
 
     <!-- 已连接状态 -->
     <div v-else class="lt-body">
-      <div class="lt-room-info">
-        <div class="lt-room-id">
-          <span class="lt-label">{{ t('listen_together.room_id') }}</span>
-          <span class="lt-value">{{ lt.roomId }}</span>
-          <button class="lt-icon-btn" @click="lt.copyInviteLink()" :title="t('listen_together.copy_invite')">
-            <span class="material-symbols-rounded">content_copy</span>
-          </button>
+      <div class="lt-invite-card">
+        <span class="material-symbols-rounded lt-invite-icon">group_add</span>
+        <div class="lt-invite-text">
+          <strong>{{ t('listen_together.invite_friends') }}</strong>
+          <small>{{ t('listen_together.invite_hint') }}</small>
         </div>
-        <div class="lt-role">
-          <span class="lt-role-badge" :class="lt.role || ''">
-            {{ lt.isController ? t('listen_together.role_controller') : t('listen_together.role_listener') }}
-          </span>
-        </div>
+        <button class="lt-btn primary compact" @click="lt.copyInviteLink()">
+          <span class="material-symbols-rounded">content_copy</span>
+          {{ t('listen_together.copy_invite') }}
+        </button>
       </div>
 
       <div v-if="connectedBanner" class="lt-banner" :class="connectedBanner.tone">
@@ -322,36 +481,34 @@ onUnmounted(() => {
       <!-- 房间设置（仅房主） -->
       <div v-if="lt.isController" class="lt-section">
         <h4>{{ t('listen_together.settings') }}</h4>
-        <div class="lt-setting-row">
-          <span>{{ t('listen_together.allow_member_control') }}</span>
-          <input
-            type="checkbox"
-            :checked="lt.roomSettings.allowMemberControl"
-            @change="lt.updateRoomSettings({ allowMemberControl: ($event.target as HTMLInputElement).checked })"
-          />
-        </div>
-        <div class="lt-setting-row">
-          <span>{{ t('listen_together.auto_pause_on_change') }}</span>
-          <input
-            type="checkbox"
-            :checked="lt.roomSettings.autoPauseOnMemberChange"
-            @change="lt.updateRoomSettings({ autoPauseOnMemberChange: ($event.target as HTMLInputElement).checked })"
-          />
-        </div>
-        <div class="lt-setting-row">
-          <span>{{ t('listen_together.share_audio_links') }}</span>
-          <input
-            type="checkbox"
-            :checked="lt.roomSettings.shareAudioLinks"
-            @change="lt.updateRoomSettings({ shareAudioLinks: ($event.target as HTMLInputElement).checked })"
-          />
+        <div class="lt-setting-list">
+          <label v-for="option in roomSettingOptions" :key="option.key" class="lt-setting-row">
+            <span class="lt-setting-text">
+              <span class="lt-setting-title">{{ t(option.title) }}</span>
+              <span class="lt-setting-desc">{{ t(option.desc) }}</span>
+            </span>
+            <span class="m3-switch">
+              <input
+                type="checkbox"
+                :checked="lt.roomSettings[option.key]"
+                @change="toggleRoomSetting(option.key, $event)"
+              />
+              <span class="track"><span class="thumb">
+                <span v-if="lt.roomSettings[option.key]" class="material-symbols-rounded">check</span>
+              </span></span>
+            </span>
+          </label>
         </div>
       </div>
 
-      <button class="lt-btn danger" @click="handleLeave">
+      <button class="lt-btn danger lt-leave" @click="handleLeave">
         <span class="material-symbols-rounded">logout</span>
         {{ t('listen_together.leave_room') }}
       </button>
+    </div>
+    </div>
+    </Transition>
+    </div>
     </div>
         </div>
       </div>
@@ -367,22 +524,23 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
+  background: rgb(0 0 0 / 0.32);
+  -webkit-backdrop-filter: blur(6px) saturate(1.1);
+  backdrop-filter: blur(6px) saturate(1.1);
 }
 
 .lt-dialog {
-  width: 400px;
+  --lt-dialog-max: min(84vh, 720px);
+  --lt-stage-max: calc(var(--lt-dialog-max) - 132px);
+  width: 420px;
   max-width: calc(100vw - 48px);
-  max-height: min(80vh, 680px);
-  background: var(--md-surface-container-high);
-  border-radius: 28px;
+  max-height: var(--lt-dialog-max);
+  background: var(--clean-dialog-surface);
+  border-radius: var(--radius-xl);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.35),
-    0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-3), 0 0 0 1px var(--hairline);
 }
 
 .lt-header {
@@ -423,8 +581,11 @@ onUnmounted(() => {
 
 .lt-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+
+  .lt-role-badge { margin-left: 2px; }
 }
 
 .lt-status-dot {
@@ -435,7 +596,7 @@ onUnmounted(() => {
 }
 
 .lt-status-text {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--md-on-surface-variant);
 }
 
@@ -452,13 +613,112 @@ onUnmounted(() => {
   .material-symbols-rounded { font-size: 20px; }
 }
 
+.lt-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 2px 24px 10px;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--md-surface-container);
+  flex-shrink: 0;
+}
+
+.lt-tabs-indicator {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: var(--radius-full);
+  background: var(--md-surface-container-highest);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14), 0 0 0 1px var(--hairline);
+  transition: transform var(--duration-medium) var(--ease-emphasized);
+
+  &.lan { transform: translateX(100%); }
+}
+
+.lt-tab {
+  position: relative;
+  z-index: 1;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius-full);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+  transition: color var(--duration-medium) var(--ease-standard);
+
+  .material-symbols-rounded {
+    font-size: 18px;
+    transition: transform var(--duration-medium) var(--ease-emphasized);
+  }
+
+  &.selected {
+    color: var(--md-on-surface);
+    .material-symbols-rounded { transform: scale(1.08); color: var(--md-primary); }
+  }
+
+  &:focus-visible { outline: 2px solid var(--md-primary); outline-offset: -2px; }
+}
+
+.lt-tab-live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--md-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-primary) 20%, transparent);
+}
+
+.lt-stage {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  transition: height var(--duration-medium) var(--ease-emphasized);
+}
+
+.lt-stage-inner {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--lt-stage-max);
+}
+
+.lt-cloud {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: var(--lt-stage-max);
+}
+
+.lt-pane-forward-enter-active,
+.lt-pane-forward-leave-active,
+.lt-pane-back-enter-active,
+.lt-pane-back-leave-active {
+  transition:
+    opacity 160ms var(--ease-standard),
+    transform var(--duration-medium) var(--ease-emphasized);
+}
+
+.lt-pane-forward-enter-from,
+.lt-pane-back-leave-to { opacity: 0; transform: translateX(18px); }
+.lt-pane-forward-leave-to,
+.lt-pane-back-enter-from { opacity: 0; transform: translateX(-18px); }
+
 .lt-body {
   flex: 1;
+  min-height: 0;
+  max-height: var(--lt-stage-max);
   overflow-y: auto;
   padding: 8px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+
+  // 内容超出时由 body 滚动，子项保持自身高度
+  > * { flex-shrink: 0; }
 }
 
 .lt-center {
@@ -469,128 +729,70 @@ onUnmounted(() => {
 }
 
 .lt-center-desc {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--md-on-surface-variant);
 }
 
-.lt-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-
-  label {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--md-on-surface-variant);
-    margin-left: 4px;
-  }
-}
-
-.lt-input {
-  height: 46px;
-  padding: 0 16px;
-  border-radius: 14px;
-  border: 1.5px solid transparent;
-  background: var(--md-surface-container);
-  color: var(--md-on-surface);
-  font-size: 14px;
-  outline: none;
-  transition: border-color 160ms, background 160ms;
-
-  &::placeholder { color: var(--md-on-surface-variant); opacity: 0.55; }
-  &:hover { background: var(--md-surface-container-highest); }
-  &:focus {
-    border-color: var(--md-primary);
-    background: var(--md-surface-container-low);
-  }
+.lt-textarea {
+  height: auto;
+  min-height: 72px;
+  padding: 11px 16px;
+  font-family: inherit;
+  line-height: 1.45;
+  resize: none;
+  overflow-wrap: anywhere;
 }
 
 .lt-actions {
   display: flex;
   gap: 10px;
   margin-top: 4px;
-}
 
-.lt-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 46px;
-  padding: 0 16px;
-  border-radius: var(--radius-full);
-  font-size: 14px;
-  font-weight: 600;
-  background: var(--md-secondary-container);
-  color: var(--md-on-secondary-container);
-  transition: background 150ms, filter 150ms, transform 120ms var(--easing-emphasized, cubic-bezier(0.2, 0, 0, 1));
-
-  .material-symbols-rounded { font-size: 19px; }
-
-  &:hover { filter: brightness(1.05); }
-  &:active { transform: scale(0.97); }
-  &:disabled { opacity: 0.4; pointer-events: none; }
-
-  &.primary {
-    background: var(--md-primary);
-    color: var(--md-on-primary);
-    &:hover { filter: brightness(1.06); }
-  }
-
-  &.danger {
-    background: var(--md-error-container);
-    color: var(--md-on-error-container);
-    &:hover { filter: brightness(1.04); }
-  }
+  .lt-btn { flex: 1; }
 }
 
 .lt-error {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--md-error);
   padding: 8px;
   background: var(--md-error-container);
   border-radius: 8px;
 }
 
-.lt-room-info {
+.lt-invite-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--md-primary-container) 72%, transparent);
+  color: var(--md-on-primary-container);
+}
+
+.lt-invite-icon {
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.lt-invite-text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
+  gap: 2px;
 
-.lt-room-id {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+  strong { font-size: var(--fs-13); }
 
-.lt-label {
-  font-size: 12px;
-  color: var(--md-on-surface-variant);
-}
-
-.lt-value {
-  font-size: 14px;
-  font-weight: 600;
-  font-family: monospace;
-}
-
-.lt-icon-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--md-on-surface-variant);
-  &:hover { background: var(--md-surface-variant); }
-  .material-symbols-rounded { font-size: 16px; }
+  small {
+    font-size: var(--fs-11);
+    line-height: 1.4;
+    opacity: 0.8;
+  }
 }
 
 .lt-role-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 500;
   padding: 2px 8px;
   border-radius: 10px;
@@ -600,14 +802,6 @@ onUnmounted(() => {
   &.controller {
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
-  }
-}
-
-.lt-section {
-  h4 {
-    font-size: 13px;
-    font-weight: 600;
-    margin: 0 0 6px;
   }
 }
 
@@ -640,11 +834,11 @@ onUnmounted(() => {
   gap: 2px;
 
   strong {
-    font-size: 13px;
+    font-size: var(--fs-13);
   }
 
   small {
-    font-size: 11px;
+    font-size: var(--fs-11);
     opacity: 0.8;
   }
 }
@@ -662,21 +856,24 @@ onUnmounted(() => {
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--md-surface-container-low);
-  border: 1px solid var(--md-outline-variant);
+  border: 1px solid var(--hairline);
+
+  // 奇数张时最后一张占满一行，避免右侧留空
+  &:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
   small {
-    font-size: 11px;
+    font-size: var(--fs-11);
     color: var(--md-on-surface-variant);
   }
 }
 
 .lt-meta-label {
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--md-on-surface-variant);
 }
 
 .lt-meta-value {
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
 }
 
@@ -686,7 +883,7 @@ onUnmounted(() => {
   width: fit-content;
   padding: 3px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 600;
 
   &.success {
@@ -716,7 +913,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 
 .lt-member-icon {
@@ -729,15 +926,9 @@ onUnmounted(() => {
 }
 
 .lt-member-role {
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--md-on-surface-variant);
 }
-
-.spinning {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
 
 // 过渡动画（对齐 AddToPlaylistDialog 的房屋风格）
 .dialog-enter-active {
@@ -758,9 +949,168 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .lt-stage,
+  .lt-tabs-indicator { transition: none; }
+  .lt-pane-forward-enter-active,
+  .lt-pane-forward-leave-active,
+  .lt-pane-back-enter-active,
+  .lt-pane-back-leave-active { transition: opacity 80ms linear; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
   .dialog-enter-active,
   .dialog-leave-active,
   .dialog-enter-active .lt-dialog,
   .dialog-leave-active .lt-dialog { transition: none; }
 }
 </style>
+
+<!-- 输入框、按钮、开关等基础样式由云端与局域网两个页签共用 -->
+<style lang="scss">
+.lt-dialog {
+  .lt-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    label {
+      font-size: var(--fs-12);
+      font-weight: 600;
+      color: var(--md-on-surface-variant);
+      margin-left: 4px;
+    }
+  }
+
+  .lt-input {
+    height: 46px;
+    padding: 0 16px;
+    border-radius: 14px;
+    border: 1.5px solid transparent;
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
+    font-size: var(--fs-14);
+    outline: none;
+    transition: border-color 160ms, background 160ms;
+
+    &::placeholder { color: var(--md-on-surface-variant); opacity: 0.55; }
+    &:hover { background: var(--md-surface-container-highest); }
+    &:focus {
+      border-color: var(--md-primary);
+      background: var(--md-surface-container-low);
+    }
+    &[aria-invalid='true'] { border-color: var(--md-error); }
+  }
+
+  .lt-field-hint {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 4px;
+    font-size: var(--fs-12);
+    color: var(--md-on-surface-variant);
+
+    .material-symbols-rounded { font-size: var(--fs-15); }
+    &.ready { color: var(--md-primary); }
+    &.error { color: var(--md-error); }
+  }
+
+  .lt-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: var(--radius-full);
+    font-size: var(--fs-14);
+    font-weight: 600;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    transition: background 150ms, filter 150ms, transform 120ms var(--easing-emphasized, cubic-bezier(0.2, 0, 0, 1));
+
+    .material-symbols-rounded { font-size: 19px; }
+
+    &:hover { filter: brightness(1.05); }
+    &:active { transform: scale(0.97); }
+    &:disabled { opacity: 0.4; pointer-events: none; }
+
+    &.primary {
+      background: var(--md-primary);
+      color: var(--md-on-primary);
+      &:hover { filter: brightness(1.06); }
+    }
+
+    &.danger {
+      background: var(--md-error-container);
+      color: var(--md-on-error-container);
+      &:hover { filter: brightness(1.04); }
+    }
+
+    &.compact {
+      flex-shrink: 0;
+      height: 36px;
+      padding: 0 14px;
+      font-size: var(--fs-13);
+
+      .material-symbols-rounded { font-size: 17px; }
+    }
+  }
+
+  .lt-leave { margin-top: 2px; }
+
+  .lt-section {
+    h4 {
+      font-size: var(--fs-13);
+      font-weight: 600;
+      margin: 0 0 6px;
+    }
+  }
+
+  .lt-setting-list {
+    display: flex;
+    flex-direction: column;
+    border-radius: 12px;
+    background: var(--md-surface-container-low);
+    border: 1px solid var(--hairline);
+    overflow: hidden;
+  }
+
+  .lt-setting-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: background var(--duration-short, 150ms);
+
+    & + & { border-top: 1px solid var(--hairline); }
+    &:hover { background: var(--md-surface-container); }
+  }
+
+  .lt-setting-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .lt-setting-title {
+    font-size: var(--fs-13);
+    font-weight: 600;
+  }
+
+  .lt-setting-desc {
+    font-size: var(--fs-11);
+    line-height: 1.4;
+    color: var(--md-on-surface-variant);
+  }
+
+  .spinning {
+    animation: lt-spin 1s linear infinite;
+  }
+
+  @keyframes lt-spin { to { transform: rotate(360deg); } }
+}
+</style>
+<style lang="scss" src="./listen-together/lanShared.scss"></style>

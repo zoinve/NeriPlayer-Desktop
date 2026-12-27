@@ -4,7 +4,9 @@
 // 保证两端对同一批本地文件分出来的歌手组完全相同。
 
 import { invoke } from '@tauri-apps/api/core'
-import { normalizeTrack, type TrackInfo } from '@/stores/player'
+import { normalizeTrack } from '@/modules/playback/trackModel'
+import type { TrackInfo } from '@/types/track'
+import { filterAndRank, searchValue } from '@/modules/search/textMatcher'
 
 export type LocalArtistSortMode = 'name' | 'song_count' | 'recent'
 
@@ -21,14 +23,21 @@ export function localArtistStableKey(name: string): string {
 }
 
 /// 多歌手字段按常见分隔符拆开，避免「A/B」被当成一个独立歌手
-const ARTIST_SEPARATORS = /[/、,;&]|\bfeat\.?\b|\bft\.?\b|\bvs\.?\b/i
+const ARTIST_SEPARATORS = /[/、,;&]|\b(?:feat|ft|vs)\b\.?/i
 
 export function splitArtistNames(raw: string): string[] {
+  const seen = new Set<string>()
   const names = raw
     .split(ARTIST_SEPARATORS)
     .map((name) => name.trim())
     .filter(Boolean)
-  return names.length ? names : []
+    .filter((name) => {
+      const key = localArtistStableKey(name)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  return names
 }
 
 export function groupLocalArtists(
@@ -82,17 +91,12 @@ export function filterLocalArtists(
   artists: readonly LocalArtistSummary[],
   query: string,
 ): LocalArtistSummary[] {
-  const trimmed = query.trim().toLowerCase()
-  if (!trimmed) return [...artists]
-  return artists.filter(
-    (artist) =>
-      artist.name.toLowerCase().includes(trimmed) ||
-      artist.tracks.some(
-        (track) =>
-          track.title.toLowerCase().includes(trimmed) ||
-          (track.album ?? '').toLowerCase().includes(trimmed),
-      ),
-  )
+  // 歌手名命中排在前面，其次是旗下歌曲 / 专辑命中（支持拼音、首字母）
+  return filterAndRank(query, [...artists], artist => [
+    searchValue(artist.name, 0),
+    searchValue(artist.tracks.map(track => track.title), 8),
+    searchValue(artist.tracks.map(track => track.album ?? ''), 12),
+  ])
 }
 
 
@@ -110,7 +114,7 @@ export async function loadArtistSourceTracks(): Promise<TrackInfo[]> {
   const collected = await Promise.all(
     (playlists || []).map(async (playlist) => {
       try {
-        const raw = await invoke<any[]>('get_playlist_tracks', { id: playlist.id })
+        const raw = await invoke<unknown[]>('get_playlist_tracks', { id: playlist.id })
         return (raw || []).map(normalizeTrack)
       } catch {
         return [] as TrackInfo[]

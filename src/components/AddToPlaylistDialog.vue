@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, nextTick, onMounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { useI18n } from 'vue-i18n'
 import type { TrackInfo } from '@/stores/player'
 import { useToastStore } from '@/stores/toast'
-import { useRecommendStore } from '@/stores/recommend'
 import M3Input from '@/components/ui/M3Input.vue'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import ModAddTargets from '@/components/mods/source/ModAddTargets.vue'
+import { localPlaylistDisplayName } from '@/modules/library/localPlaylists'
+import { toBackendTrack } from '@/modules/lyrics/syncTrackPayload'
+import { useEscapeClose } from '@/composables/useEscapeClose'
+import { isBackendCover } from '@/utils/cover/serverCover'
 import { createLogger } from '@/utils/logger'
+import { runPageWork } from '@/modules/persistence/pageWork'
 
 const log = createLogger('add-to-playlist')
 
@@ -22,20 +27,43 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const toast = useToastStore()
+import { useAuthStore } from '@/stores/auth'
+import { useRecommendStore } from '@/stores/recommend'
+const auth = useAuthStore()
 const recommend = useRecommendStore()
+function cloudTargets() {
+  return (recommend.userPlaylists.netease ?? []).filter(p => p.ownerId === auth.netease.accountId && !p.subscribed && p.specialType !== 5)
+}
+function allNetease() {
+  const tracks = targetTracks()
+  return tracks.length > 0 && tracks.every(track => /^netease:\d+$/.test(track.id))
+}
+async function addCloud(playlistId: number) {
+  if (isSubmitting.value || !allNetease()) return
+  isSubmitting.value = true
+  try {
+    const songIds = targetTracks().map(track => Number(track.id.split(':')[1]))
+    await recommend.changeCloudTracks(playlistId, songIds, 'add')
+    toast.success(t('library.added_to_playlist'))
+    close()
+  } catch (error) { toast.error(String(error)) }
+  finally { isSubmitting.value = false }
+}
+const toast = useToastStore()
+const systemPlaylistLabels = () => ({ favorites: t('library.liked_songs'), localFiles: t('library.local_files') })
 
 interface PlaylistInfo {
   id: number
   name: string
-  trackCount: number
-  coverUrl: string | null
-  specialType: number
+  track_count: number
+  modified_at: number
+  cover_url: string | null
 }
 
 /// B 站图床带防盗链，必须走后端代理组件；其余来源直接 img
-function isBilibiliCover(url: string | null): boolean {
-  return !!url && /hdslb\.com/.test(url)
+/// B 站图床要带 Referer，音乐服务器要由后端签名：两种都不能直接交给 <img>
+function needsCoverProxy(url: string | null): boolean {
+  return !!url && (/hdslb\.com/.test(url) || isBackendCover(url))
 }
 
 /// 加载失败的封面回退到图标，避免破图占位
@@ -45,8 +73,8 @@ function markCoverFailed(id: number) {
   failedCovers.value = new Set(failedCovers.value)
 }
 function coverFor(pl: PlaylistInfo): string | null {
-  if (!pl.coverUrl || failedCovers.value.has(pl.id)) return null
-  return pl.coverUrl
+  if (!pl.cover_url || failedCovers.value.has(pl.id)) return null
+  return pl.cover_url
 }
 
 const playlists = ref<PlaylistInfo[]>([])
@@ -62,6 +90,7 @@ watch(() => props.open, async (isOpen) => {
   if (isOpen) {
     showCreateInput.value = false
     newName.value = ''
+    if (auth.netease.loggedIn && allNetease()) void recommend.fetchUserPlaylists('netease')
     void loadPlaylists()
   }
 })
@@ -69,20 +98,12 @@ watch(() => props.open, async (isOpen) => {
 async function loadPlaylists() {
   if (loadRequest) return loadRequest
   isLoading.value = playlists.value.length === 0
-  loadRequest = invoke<any>('get_user_playlists', { platform: 'netease' })
+  loadRequest = invoke<PlaylistInfo[]>('list_playlists')
     .then(result => {
-      playlists.value = (result?.playlist || [])
-        .filter((playlist: any) => !playlist.subscribed)
-        .map((playlist: any) => ({
-          id: Number(playlist.id),
-          name: String(playlist.name || ''),
-          trackCount: Number(playlist.trackCount) || 0,
-          coverUrl: playlist.coverImgUrl || null,
-          specialType: Number(playlist.specialType) || 0,
-        }))
+      playlists.value = result
     })
     .catch(e => {
-      log.error('Load Netease playlists failed:', e)
+      log.error('Load local playlists failed:', e)
     })
     .finally(() => {
       isLoading.value = false
@@ -98,27 +119,21 @@ function targetTracks(): TrackInfo[] {
   return props.track ? [props.track] : []
 }
 
-async function addToPlaylist(playlist: PlaylistInfo) {
-  const songIds = neteaseSongIds(targetTracks())
-  if (songIds.length === 0 || isSubmitting.value) {
-    toast.error(t('library.netease_tracks_only'))
-    return
-  }
+async function addToPlaylist(playlistId: number) {
+  const targets = targetTracks()
+  if (targets.length === 0 || isSubmitting.value) return
   isSubmitting.value = true
   try {
-    if (playlist.specialType === 5) {
-      for (const songId of songIds) {
-        const ok = await recommend.toggleLikeSong(songId, true)
-        if (!ok) throw new Error(t('player.like_cloud_sync_failed'))
-      }
+    if (targets.length === 1) {
+      await invoke('add_to_playlist', { playlistId, track: toBackendTrack(targets[0]) })
     } else {
-      await invoke('netease_add_songs_to_playlist', { playlistId: playlist.id, songIds })
+      await invoke('add_tracks_to_playlist', { playlistId, tracks: targets.map(toBackendTrack) })
     }
     toast.success(t('library.added_to_playlist'))
     emit('update:open', false)
   } catch (e) {
     log.error('Add to playlist failed:', e)
-    toast.error(String(e))
+    toast.error(t('library.add_to_playlist_failed'))
   } finally {
     isSubmitting.value = false
   }
@@ -136,19 +151,20 @@ async function createAndAdd() {
   if (!newName.value.trim() || targets.length === 0 || isSubmitting.value) return
   isSubmitting.value = true
   try {
-    const songIds = neteaseSongIds(targets)
-    if (songIds.length === 0) throw new Error(t('library.netease_tracks_only'))
-    const result = await invoke<any>('netease_create_playlist', { name: newName.value.trim() })
-    const playlistId = Number(result?.playlist?.id ?? result?.id)
-    if (!Number.isSafeInteger(playlistId) || playlistId <= 0) {
-      throw new Error(t('library.cloud_playlist_create_failed'))
-    }
-    await invoke('netease_add_songs_to_playlist', { playlistId, songIds })
+    await runPageWork(async () => {
+      const pl = await invoke<PlaylistInfo>('create_playlist', { name: newName.value.trim() })
+      if (targets.length === 1) {
+        await invoke('add_to_playlist', { playlistId: pl.id, track: toBackendTrack(targets[0]) })
+      } else {
+        await invoke('add_tracks_to_playlist', { playlistId: pl.id, tracks: targets.map(toBackendTrack) })
+      }
+    })
     toast.success(t('library.added_to_playlist'))
     emit('update:open', false)
   } catch (e) {
     log.error('Create & add failed:', e)
-    toast.error(String(e))
+    toast.error(t('library.add_to_playlist_failed'))
+    void loadPlaylists()
   } finally {
     isSubmitting.value = false
   }
@@ -158,29 +174,13 @@ function close() {
   emit('update:open', false)
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (!props.open || event.key !== 'Escape' || event.defaultPrevented) return
-  // 消费掉 ESC, 阻止全局快捷键继续关闭下层 (对齐 Android 返回语义)
-  event.preventDefault()
-  close()
-}
+// 消费掉 ESC, 阻止全局快捷键继续关闭下层 (对齐 Android 返回语义)
+useEscapeClose(() => props.open, close)
 
 onMounted(() => {
-  document.addEventListener('keydown', handleKeydown)
   void loadPlaylists()
 })
 
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleKeydown)
-})
-
-function neteaseSongIds(tracks: TrackInfo[]) {
-  return [...new Set(tracks.flatMap(track => {
-    if (!track.id.startsWith('netease:')) return []
-    const id = Number.parseInt(track.id.slice('netease:'.length), 10)
-    return Number.isSafeInteger(id) && id > 0 ? [id] : []
-  }))]
-}
 </script>
 
 <template>
@@ -191,12 +191,12 @@ function neteaseSongIds(tracks: TrackInfo[]) {
           class="atp-dialog"
           role="dialog"
           aria-modal="true"
-            :aria-label="t('library.add_to_netease_playlist')"
+          :aria-label="t('player.add_to_local_playlist')"
           @click.stop
         >
           <div class="atp-header">
             <span class="material-symbols-rounded" style="font-size: 24px; color: var(--md-primary)">playlist_add</span>
-            <h3 class="atp-title">{{ t('library.add_to_netease_playlist') }}</h3>
+            <h3 class="atp-title">{{ t('player.add_to_local_playlist') }}</h3>
             <button class="atp-close-btn" :title="t('common.close')" @click="close">
               <span class="material-symbols-rounded">close</span>
             </button>
@@ -228,6 +228,12 @@ function neteaseSongIds(tracks: TrackInfo[]) {
             </button>
           </div>
 
+          <details v-if="auth.netease.loggedIn && allNetease() && cloudTargets().length" class="atp-list">
+            <summary>{{ t('library.add_to_netease_playlist') }}</summary>
+            <button v-for="pl in cloudTargets()" :key="pl.id" class="atp-item" :disabled="isSubmitting" @click="addCloud(Number(pl.id))">{{ pl.name }}</button>
+          </details>
+          <ModAddTargets :tracks="targetTracks()" @done="close" />
+
           <!-- 歌单列表 -->
           <TransitionGroup v-if="playlists.length > 0" tag="div" name="atp-list" class="atp-list" appear>
             <div
@@ -236,19 +242,19 @@ function neteaseSongIds(tracks: TrackInfo[]) {
               class="atp-item"
               :style="{ '--atp-index': Math.min(index, 12) }"
               :class="{ disabled: isSubmitting }"
-              @click="addToPlaylist(pl)"
+              @click="addToPlaylist(pl.id)"
             >
               <div class="atp-item-icon" :class="{ 'has-cover': coverFor(pl) }">
                 <BilibiliCoverImage
-                  v-if="coverFor(pl) && isBilibiliCover(pl.coverUrl)"
-                  :src="pl.coverUrl!"
+                  v-if="coverFor(pl) && needsCoverProxy(pl.cover_url)"
+                  :src="pl.cover_url!"
                   class="atp-item-cover"
                 >
                   <span class="material-symbols-rounded filled" style="font-size: 20px">queue_music</span>
                 </BilibiliCoverImage>
                 <img
                   v-else-if="coverFor(pl)"
-                  :src="pl.coverUrl!"
+                  :src="pl.cover_url!"
                   referrerpolicy="no-referrer"
                   loading="lazy"
                   class="atp-item-cover"
@@ -258,8 +264,8 @@ function neteaseSongIds(tracks: TrackInfo[]) {
                 <span v-else class="material-symbols-rounded filled" style="font-size: 20px">queue_music</span>
               </div>
               <div class="atp-item-info">
-                <div class="atp-item-name">{{ pl.name }}</div>
-                <div class="atp-item-count">{{ t('library.track_count', { count: pl.trackCount }) }}</div>
+                <div class="atp-item-name">{{ localPlaylistDisplayName(pl, systemPlaylistLabels()) }}</div>
+                <div class="atp-item-count">{{ t('library.track_count', { count: pl.track_count }) }}</div>
               </div>
             </div>
           </TransitionGroup>
@@ -285,8 +291,9 @@ function neteaseSongIds(tracks: TrackInfo[]) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
+  background: rgb(0 0 0 / 0.32);
+  -webkit-backdrop-filter: blur(6px) saturate(1.1);
+  backdrop-filter: blur(6px) saturate(1.1);
 }
 
 .atp-dialog {
@@ -294,15 +301,13 @@ function neteaseSongIds(tracks: TrackInfo[]) {
   max-width: calc(100vw - 48px);
   height: min(70vh, 640px);
   max-height: calc(100vh - 48px);
-  background: var(--md-surface-container-high);
-  border-radius: 28px;
+  background: var(--clean-dialog-surface);
+  border-radius: var(--radius-xl);
   padding: 24px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.35),
-    0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-3), 0 0 0 1px var(--hairline);
 }
 
 .atp-header {
@@ -359,7 +364,7 @@ function neteaseSongIds(tracks: TrackInfo[]) {
 }
 
 .atp-create-label {
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 600;
   color: var(--md-primary);
 }
@@ -378,8 +383,8 @@ function neteaseSongIds(tracks: TrackInfo[]) {
 }
 
 .atp-create-btn {
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   margin-bottom: 2px;
   border-radius: var(--radius-full);
   background: var(--md-primary);
@@ -452,7 +457,7 @@ function neteaseSongIds(tracks: TrackInfo[]) {
 .atp-item-info { flex: 1; min-width: 0; }
 
 .atp-item-name {
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -460,7 +465,7 @@ function neteaseSongIds(tracks: TrackInfo[]) {
 }
 
 .atp-item-count {
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--md-on-surface-variant);
   margin-top: 2px;
 }
@@ -469,7 +474,7 @@ function neteaseSongIds(tracks: TrackInfo[]) {
   text-align: center;
   padding: 24px;
   color: var(--md-on-surface-variant);
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 
 .atp-loading {

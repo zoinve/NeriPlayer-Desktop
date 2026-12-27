@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+package-lock.json
 
 # Build output
 dist/
@@ -7,6 +8,10 @@ dist/
 # Tauri build output
 src-tauri/target/
 src-tauri/gen/
+
+# Test coverage output (pnpm unit:coverage, cargo llvm-cov)
+coverage/
+lcov.info
 
 # IDE personal state is ignored inside .idea/.gitignore
 *.swp
@@ -40,12 +45,18 @@ AGENTS.md
 CLAUDE.md
 docs-private/
 
-# Audit report (local only)
-.report/
+# agent 生成的临时文档统一放在 docs/tmp，不纳入版本控制
+/docs/tmp/
+/docs/superpowers/
+/.superpowers/
 
 # TypeScript incremental build info
 *.tsbuildinfo
 
-# 内部审查/对齐文档只留本地，不入库
-.report/
-docs/
+# Test build Direction
+/build/
+
+# Flatpak 本地打包的输入与构建状态（见 packaging/flatpak/ 清单开头的注释）
+/packaging/flatpak/shared-modules/
+/packaging/flatpak/*.deb
+.flatpak-builder/

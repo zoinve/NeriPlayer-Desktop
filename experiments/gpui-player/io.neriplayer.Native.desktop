@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=NeriPlayer Native
+Exec=neri-gpui-probe --library
+Icon=audio-x-generic
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=io.neriplayer.Native

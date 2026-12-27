@@ -3,16 +3,20 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { UnlistenFn } from '@tauri-apps/api/event'
+import { appIconUrl } from '@/modules/settings/appIcon'
+import { isMacPlatform } from '@/modules/shortcuts/platform'
+import { useSettingsStore } from '@/stores/settings'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   forceLight?: boolean
   nowPlaying?: boolean
+  showNowPlayingTitle?: boolean
   hasPlaybackSession?: boolean
   trackName?: string
   albumName?: string
   transitioning?: boolean
   transitionState?: 'opening' | 'closing' | null
-}>()
+}>(), { showNowPlayingTitle: true })
 
 const emit = defineEmits<{
   collapse: []
@@ -20,6 +24,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const settings = useSettingsStore()
 const titleBarTrackText = computed(() => (
   props.hasPlaybackSession ? props.albumName || props.trackName || '' : ''
 ))
@@ -29,22 +34,29 @@ const titleBarLabel = computed(() => (
 const titleBarTrackKey = computed(() => `${props.nowPlaying ? 'np' : 'base'}:${titleBarTrackText.value || 'empty'}`)
 
 const isMaximized = ref(false)
+const isFullscreen = ref(false)
 let unlistenResize: UnlistenFn | null = null
+let disposed = false
+let windowStateVersion = 0
 
-// macOS 使用系统原生红绿灯，隐藏自绘控制并在左侧留出安全区。
-// 通过 navigator 判定平台（reqwest 层的 UA spoof 不影响 webview 的 navigator）。
-const isMac = /Mac|iPhone|iPad/.test(
-  (navigator as any).userAgentData?.platform || navigator.platform || navigator.userAgent
-)
+// macOS 使用系统原生红绿灯，隐藏自绘控制并在左侧留出安全区
+const isMac = isMacPlatform
+/** 拖动改变窗口大小时 resize 事件一秒几十次，窗口状态等停下来再查 */
+const MAXIMIZED_REFRESH_DELAY_MS = 120
+let maximizedRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 const appWindow = getCurrentWindow()
 
 async function refreshMaximized() {
-  try {
-    isMaximized.value = await appWindow.isMaximized()
-  } catch {
-    isMaximized.value = false
-  }
+  const version = ++windowStateVersion
+  const [maximized, fullscreen] = await Promise.all([
+    appWindow.isMaximized().catch(() => false),
+    isMac ? appWindow.isFullscreen().catch(() => false) : Promise.resolve(false),
+  ])
+  if (disposed || version !== windowStateVersion) return
+  isMaximized.value = maximized
+  isFullscreen.value = fullscreen
+  if (isMac) document.documentElement.classList.toggle('window-fullscreen', fullscreen)
 }
 
 function minimize() {
@@ -59,15 +71,32 @@ function close() {
   appWindow.close().catch(() => {})
 }
 
+function scheduleMaximizedRefresh() {
+  if (disposed) return
+  if (maximizedRefreshTimer) clearTimeout(maximizedRefreshTimer)
+  maximizedRefreshTimer = setTimeout(() => {
+    maximizedRefreshTimer = null
+    void refreshMaximized()
+  }, MAXIMIZED_REFRESH_DELAY_MS)
+}
+
 onMounted(async () => {
-  await refreshMaximized()
   try {
-    unlistenResize = await appWindow.onResized(() => refreshMaximized())
-  } catch {}
+    const release = await appWindow.onResized(scheduleMaximizedRefresh)
+    if (disposed) { release(); return }
+    unlistenResize = release
+  } catch {
+    // 浏览器开发模式没有窗口事件，最大化状态只靠下面的主动刷新
+  }
+  if (!disposed) await refreshMaximized()
 })
 
 onUnmounted(() => {
+  disposed = true
+  windowStateVersion++
   if (unlistenResize) unlistenResize()
+  if (maximizedRefreshTimer) clearTimeout(maximizedRefreshTimer)
+  if (isMac) document.documentElement.classList.remove('window-fullscreen')
 })
 </script>
 
@@ -81,24 +110,32 @@ onUnmounted(() => {
       'tb-opening': transitionState === 'opening',
       'tb-closing': transitionState === 'closing',
       'tb-mac': isMac,
+      'tb-fullscreen': isFullscreen,
     }"
     data-tauri-drag-region
   >
-    <!-- macOS 原生红绿灯安全区（92px，红绿灯 x=20 起），避免内容压住系统交通灯 -->
-    <div v-if="isMac" class="tb-traffic-safe-area" data-tauri-drag-region></div>
+    <!-- 为 macOS 原生红绿灯预留拖动区 -->
+    <div v-if="isMac && !isFullscreen" class="tb-traffic-safe-area" data-tauri-drag-region></div>
 
     <div class="tb-left-slot">
       <!-- 同槽绝对叠层：宽度固定，避免品牌/箭头切换时整栏右移 -->
       <div class="tb-left-stack" data-tauri-drag-region>
         <transition name="tb-brand-fade">
           <div v-if="!nowPlaying" key="brand" class="tb-brand" data-tauri-drag-region>
-            <img src="/app-icon.png" alt="logo" class="tb-icon" />
+            <img :src="appIconUrl(settings.appIcon)" alt="logo" class="tb-icon" />
             <span class="tb-title">NeriPlayer</span>
           </div>
         </transition>
         <transition name="tb-arrow-fade">
           <div v-if="nowPlaying" key="np-left" class="tb-np-left">
-            <button class="tb-np-btn tb-np-collapse" type="button" data-tauri-drag-region="false" @click="emit('collapse')">
+            <button
+              class="tb-np-btn tb-np-collapse"
+              type="button"
+              data-tauri-drag-region="false"
+              :title="t('common.back')"
+              :aria-label="t('common.back')"
+              @click="emit('collapse')"
+            >
               <span class="material-symbols-rounded">keyboard_arrow_down</span>
             </button>
           </div>
@@ -109,7 +146,7 @@ onUnmounted(() => {
     <!-- 播放器模式：居中播放信息（等品牌淡完再出现） -->
     <transition name="tb-center-fade">
       <div v-if="nowPlaying" class="tb-np-center" data-tauri-drag-region>
-        <span class="tb-np-label">{{ titleBarLabel }}</span>
+        <span v-if="showNowPlayingTitle" class="tb-np-label">{{ titleBarLabel }}</span>
         <transition name="tb-track-swap" mode="out-in">
           <span :key="titleBarTrackKey" class="tb-np-track">{{ titleBarTrackText }}</span>
         </transition>
@@ -118,11 +155,14 @@ onUnmounted(() => {
 
     <!-- 拖拽占位 -->
     <div class="tb-drag" data-tauri-drag-region></div>
-    <div v-if="isMac" class="tb-drag" data-tauri-drag-region></div>
+    <div v-if="isMac && !isFullscreen" class="tb-drag" data-tauri-drag-region></div>
 
     <div class="tb-right-slot">
       <!-- 固定宽度槽，避免 more 显隐时右侧跳动 -->
       <div class="tb-right-stack">
+        <transition name="tb-arrow-fade">
+          <div v-if="nowPlaying && hasPlaybackSession" class="tb-np-extra"><slot name="actions" /></div>
+        </transition>
         <transition name="tb-arrow-fade">
           <button
             v-if="nowPlaying && hasPlaybackSession"
@@ -130,6 +170,8 @@ onUnmounted(() => {
             class="tb-np-btn tb-np-more"
             type="button"
             data-tauri-drag-region="false"
+            :title="t('player.more_options')"
+            :aria-label="t('player.more_options')"
             @click="emit('toggleMore')"
           >
             <span class="material-symbols-rounded">more_vert</span>
@@ -140,24 +182,32 @@ onUnmounted(() => {
 
     <!-- 窗口控制（macOS 使用系统原生红绿灯，此处隐藏） -->
     <div v-if="!isMac" class="tb-controls">
-      <button class="tb-ctrl" type="button" @click="minimize" :title="t('common.minimize')">
-        <svg width="12" height="12" viewBox="0 0 12 12">
-          <rect x="2" y="5.5" width="8" height="1" fill="currentColor" />
+      <button class="tb-ctrl" type="button" @click="minimize" :title="t('common.minimize')" :aria-label="t('common.minimize')">
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M2.5 6h7" />
         </svg>
       </button>
-      <button class="tb-ctrl" type="button" @click="toggleMaximize" :title="isMaximized ? t('common.restore') : t('common.maximize')">
-        <svg v-if="!isMaximized" width="12" height="12" viewBox="0 0 12 12">
-          <rect x="2.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1" />
-        </svg>
-        <svg v-else width="12" height="12" viewBox="0 0 12 12">
-          <rect x="3.5" y="2" width="6.5" height="6.5" fill="none" stroke="currentColor" stroke-width="1" />
-          <rect x="2" y="3.5" width="6.5" height="6.5" fill="var(--md-background)" stroke="currentColor" stroke-width="1" />
-        </svg>
+      <button
+        class="tb-ctrl"
+        type="button"
+        @click="toggleMaximize"
+        :title="isMaximized ? t('common.restore') : t('common.maximize')"
+        :aria-label="isMaximized ? t('common.restore') : t('common.maximize')"
+      >
+        <Transition name="tb-ctrl-swap" mode="out-in">
+          <svg v-if="!isMaximized" key="max" viewBox="0 0 12 12" aria-hidden="true">
+            <rect x="2.5" y="2.5" width="7" height="7" rx="1.6" />
+          </svg>
+          <!-- 还原：后窗只画露出的两条边，不靠填色遮挡（自定义背景下底色是透明的） -->
+          <svg v-else key="restore" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M4.5 3V2.9A1.4 1.4 0 0 1 5.9 1.5h3.2A1.4 1.4 0 0 1 10.5 2.9v3.2A1.4 1.4 0 0 1 9.1 7.5H9" />
+            <rect x="1.5" y="4" width="6.5" height="6.5" rx="1.4" />
+          </svg>
+        </Transition>
       </button>
-      <button class="tb-ctrl tb-close" type="button" @click="close" :title="t('common.close')">
-        <svg width="12" height="12" viewBox="0 0 12 12">
-          <line x1="2.5" y1="2.5" x2="9.5" y2="9.5" stroke="currentColor" stroke-width="1" />
-          <line x1="9.5" y1="2.5" x2="2.5" y2="9.5" stroke="currentColor" stroke-width="1" />
+      <button class="tb-ctrl tb-close" type="button" @click="close" :title="t('common.close')" :aria-label="t('common.close')">
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M3 3l6 6M9 3L3 9" />
         </svg>
       </button>
     </div>
@@ -324,6 +374,18 @@ onUnmounted(() => {
   transform: translateY(-50%);
 }
 
+/* 更多按钮左边，外面放进来的按钮 */
+.tb-np-extra {
+  position: absolute;
+  top: 50%;
+  right: 38px;
+  display: flex;
+  gap: 2px;
+  opacity: 0.8;
+  transform: translateY(-50%);
+  --mod-bar-ink: currentColor;
+}
+
 /* 普通模式 */
 .tb-brand {
   display: flex;
@@ -344,8 +406,9 @@ onUnmounted(() => {
 }
 
 .tb-title {
-  font-size: 12px;
-  font-weight: 600;
+  font-family: var(--font-family);
+  font-size: var(--fs-13);
+  font-weight: 700;
   color: inherit;
   letter-spacing: 0.2px;
   pointer-events: none;
@@ -418,10 +481,10 @@ onUnmounted(() => {
 }
 
 .tb-np-label {
-  font-size: 10px;
+  font-size: var(--fs-10);
   font-weight: 600;
   color: inherit;
-  opacity: 0.45;
+  opacity: 0.6;
   text-transform: uppercase;
   letter-spacing: 1.2px;
   line-height: 1.2;
@@ -431,7 +494,7 @@ onUnmounted(() => {
 }
 
 .tb-np-track {
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   color: inherit;
   opacity: 0.85;
@@ -452,35 +515,28 @@ onUnmounted(() => {
   margin: 0;
 }
 
-/* 播放器模式保持与普通顶栏同高，避免位移 */
-.tb-np-mode .tb-ctrl {
-  width: 46px;
-  height: 100%;
-  align-self: stretch;
-  border-radius: 0;
-}
-
-.tb-np-mode .tb-ctrl svg {
-  width: 12px;
-  height: 12px;
-}
-
-.tb-np-mode .tb-controls {
-  align-items: stretch;
-  gap: 0;
-  padding-right: 0;
-}
-
 /* 公共 */
 .tb-drag {
   flex: 1;
-  pointer-events: auto;
+  /* 普通模式下内容区顶栏这一行归页面（吸顶栏自带拖动区），这里不再拦截点击 */
+  pointer-events: none;
+
+  .tb-np-mode & { pointer-events: auto; }
 }
 
-/* macOS 原生红绿灯安全区：trafficLightPosition x=20，按钮组宽 ~52px，
-   右侧再留 ~20px 呼吸空间 -> 92px */
+/* 侧栏收成图标栏时品牌会伸进内容区与页面顶栏重叠，隐藏。
+   空出来的左槽也要放行点击，否则这块透明区域会盖住下面页面的返回按钮。
+   整个选择器必须都写在 :global() 里：Vue 会丢掉 :global(X) 后面的部分，
+   写成 :global(html.sidebar-collapsed) .tb-brand 实际编译成 html.sidebar-collapsed，整页被隐藏 */
+:global(html.sidebar-collapsed .title-bar:not(.tb-np-mode) .tb-brand) {
+  opacity: 0;
+}
+:global(html.sidebar-collapsed .title-bar:not(.tb-np-mode) :is(.tb-left-slot, .tb-left-stack, .tb-brand)) {
+  pointer-events: none;
+}
+
 .tb-traffic-safe-area {
-  width: 92px;
+  width: var(--traffic-light-safe-width);
   height: 100%;
   flex: 0 0 auto;
   pointer-events: auto;
@@ -495,60 +551,96 @@ onUnmounted(() => {
   height: var(--titlebar-height, 36px);
 }
 
+/* mac 右侧没有窗口按钮把「更多」往里推：离右边和离上边一样远（68px 顶栏里 36px 的按钮上下各 16px），
+   和左上角的红绿灯对称 */
+.tb-mac .tb-right-slot {
+  margin-right: 16px;
+}
+
 /* mac：更高顶栏下放大播放信息两行字号，与红绿灯/菜单按钮同轴垂直居中 */
-.tb-mac .tb-np-center {
+.tb-mac:not(.tb-fullscreen) .tb-np-center {
   gap: 3px;
 }
 
-.tb-mac .tb-np-label {
-  font-size: 12px;
+.tb-mac:not(.tb-fullscreen) .tb-np-label {
+  font-size: var(--fs-12);
   letter-spacing: 1px;
   line-height: 1.25;
 }
 
-.tb-mac .tb-np-track {
-  font-size: 15px;
+.tb-mac:not(.tb-fullscreen) .tb-np-track {
+  font-size: var(--fs-15);
   line-height: 1.35;
 }
 
+/* 窗口控制：与应用其余按钮一致的圆角悬停块，普通 / 播放器模式同尺寸，开合播放页不位移 */
 .tb-controls {
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 4px;
 }
 
 .tb-ctrl {
-  width: 46px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 40px;
+  height: 28px;
+  display: grid;
+  place-items: center;
   background: transparent;
   border: none;
-  /* Windows/Linux 窗口控件按系统惯例是通栏直角，覆盖全局按钮圆角兜底 */
-  border-radius: 0;
+  border-radius: 8px;
   color: inherit;
-  opacity: 0.7;
+  opacity: 0.72;
   cursor: pointer;
-  transition: background var(--duration-short) var(--ease-standard),
-              opacity var(--duration-short) var(--ease-standard);
+  transition: background 140ms var(--ease-standard),
+              color 140ms var(--ease-standard),
+              opacity 140ms var(--ease-standard),
+              transform 120ms var(--ease-standard);
+
+  svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.15;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    overflow: visible;
+  }
 
   &:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, currentColor 12%, transparent);
     opacity: 1;
+  }
+
+  &:active {
+    background: color-mix(in srgb, currentColor 18%, transparent);
+    transform: scale(0.94);
   }
 }
 
-.light-theme .title-bar:not(.tb-force-light) .tb-ctrl:hover {
-  background: rgba(0, 0, 0, 0.06);
+.tb-close:hover {
+  background: #e81123;
+  color: #fff;
+  opacity: 1;
+}
+
+.tb-close:active {
+  background: #c50f1f;
+}
+
+.tb-ctrl-swap-enter-active,
+.tb-ctrl-swap-leave-active {
+  transition: opacity 120ms var(--ease-standard), transform 160ms var(--ease-emphasized-decel);
+}
+.tb-ctrl-swap-enter-from,
+.tb-ctrl-swap-leave-to {
+  opacity: 0;
+  transform: scale(0.7);
 }
 
 .light-theme .title-bar:not(.tb-force-light) .tb-np-btn:hover {
   background: rgba(0, 0, 0, 0.06);
-}
-
-.tb-close:hover {
-  background: #e81123 !important;
-  color: #fff;
-  opacity: 1;
 }
 
 </style>

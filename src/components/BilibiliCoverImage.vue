@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
-  normalizeCoverUrlForDisplay,
+  buildBiliThumbnailUrl,
+  coverImageUrl,
   normalizeProxiedCoverUrl,
   peekCoverImage,
   resolveCoverImage,
 } from '@/utils/bilibiliCover'
+import { isBackendCover } from '@/utils/cover/serverCover'
+import { withCoverSize } from '@/utils/trackCover'
 import { createLogger } from '@/utils/logger'
 import { summarizeLogError } from '@/utils/logSanitizer'
 
@@ -14,6 +17,10 @@ defineOptions({ inheritAttrs: false })
 const props = withDefaults(defineProps<{
   src?: string | null
   alt?: string
+  /** 列表行按显示尺寸（设备像素）取 B 站缩略图，不拉原图；其它来源不受影响 */
+  thumbnail?: readonly [number, number]
+  /** 仅缩小网易云展示图，不改曲目、下载或大图预览的 URL。 */
+  neteaseSize?: 96 | 128 | 160
 }>(), {
   src: '',
   alt: '',
@@ -25,21 +32,19 @@ const resolvedSrc = ref('')
 let resolveRequestToken = 0
 let renderRetryCount = 0
 
-watch(() => props.src, (src) => {
+const source = computed(() => {
+  if (!props.src || props.src.startsWith('data:')) return props.src || ''
+  const src = props.thumbnail ? buildBiliThumbnailUrl(props.src, ...props.thumbnail) : props.src
+  if (!props.neteaseSize || !/^(https?:)?\/\//i.test(src)) return src
+  return withCoverSize(src.startsWith('//') ? `https:${src}` : src, props.neteaseSize, true)
+})
+
+watch(source, (src) => {
   resolveRequestToken++
-  const proxiedUrl = normalizeProxiedCoverUrl(src || '')
-  const cachedSrc = peekCoverImage(src || '')
-  const normalizedSrc = proxiedUrl || normalizeCoverUrlForDisplay(src || '')
-  resolvedSrc.value = cachedSrc || normalizedSrc
+  resolvedSrc.value = peekCoverImage(src || '') || coverImageUrl(src || '')
   renderRetryCount = 0
   if (!src) return
 
-  if (cachedSrc) {
-    log.info('memory cache displayed:', {
-      source: describeSource(cachedSrc),
-      chars: cachedSrc.length,
-    })
-  }
 }, { immediate: true })
 
 function describeSource(src: string): string {
@@ -82,17 +87,11 @@ async function loadCover(src: string, forceRefresh: boolean) {
   }
 }
 
-function handleLoad(event: Event) {
-  const src = (event.currentTarget as HTMLImageElement).src
-  if (src.startsWith('data:')) {
-    log.info('proxied image loaded:', { source: describeSource(src), chars: src.length })
-  }
-}
-
 function handleError(event: Event) {
   const image = event.currentTarget as HTMLImageElement
   const failedSrc = image.getAttribute('src') || image.src
-  const proxiedUrl = normalizeProxiedCoverUrl(props.src || '')
+  // 音乐服务器的封面本来就是后端取的，失败后换个方式再取一遍也不会成功
+  const proxiedUrl = isBackendCover(source.value) ? '' : normalizeProxiedCoverUrl(source.value)
   if (failedSrc !== resolvedSrc.value) return
 
   log.warn('image failed:', {
@@ -121,7 +120,6 @@ function handleError(event: Event) {
     loading="lazy"
     decoding="async"
     referrerpolicy="no-referrer"
-    @load="handleLoad"
     @error="handleError"
   />
   <slot v-else />

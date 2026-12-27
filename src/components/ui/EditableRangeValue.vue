@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatEditableNumber, parseEditableNumber } from '@/utils/editableRange'
+import { formatEditableNumber, parseEditableNumber, roundToStepPrecision } from '@/utils/editableRange'
 
 const props = withDefaults(defineProps<{
   modelValue: number
@@ -89,13 +89,13 @@ function commitEditing() {
   }
 
   const previousValue = props.modelValue
-  const nextValue = parseEditableNumber(
+  const parsedValue = parseEditableNumber(
     draftValue.value,
     props.min,
     props.max,
     props.inputScale,
   )
-  if (nextValue === null) {
+  if (parsedValue === null) {
     hasError.value = true
     void nextTick(() => {
       inputRef.value?.focus()
@@ -103,6 +103,7 @@ function commitEditing() {
     })
     return
   }
+  const nextValue = roundToStepPrecision(parsedValue, props.step, props.min, props.max)
 
   suppressCardClick()
   cancelEditing()
@@ -385,7 +386,7 @@ defineExpose({ startEditing })
   border-radius: 5px;
   background: var(--md-surface-container-high, #2b2930);
   color: var(--md-error, #ba1a1a);
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 500;
   line-height: 1.35;
   white-space: normal;

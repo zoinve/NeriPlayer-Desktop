@@ -50,7 +50,7 @@ const artists = computed(() => recommend.followedArtists.filter(item =>
 ))
 
 function isEditable(playlist: PlaylistInfo) {
-  return !playlist.subscribed && playlist.specialType !== 5
+  return playlist.subscribed === false && playlist.specialType !== 5 && playlist.ownerId === auth.netease.accountId
 }
 
 async function load(force = false) {
@@ -155,9 +155,11 @@ async function unfollowArtist(artistId: number) {
 }
 
 watch(
-  () => auth.netease.loggedIn,
-  loggedIn => {
-    if (loggedIn) void load()
+  [() => auth.netease.loggedIn, () => auth.netease.accountId],
+  ([loggedIn]) => {
+    selectedPlaylist.value = null
+    createDialogOpen.value = renameDialogOpen.value = deleteDialogOpen.value = false
+    if (loggedIn) void load(true)
   },
   { immediate: true },
 )

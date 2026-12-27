@@ -101,10 +101,20 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  ffmpeg:
+    name: FFmpeg
+    uses: ./.github/workflows/ffmpeg.yml
+
+  neural:
+    name: Neural runtime
+    uses: ./.github/workflows/neural.yml
+
   build-artifacts:
     name: Build (${{ matrix.artifact_name }})
-    needs: prepare-build-metadata
+    needs: [prepare-build-metadata, ffmpeg, neural]
     runs-on: ${{ matrix.platform }}
+    # Linux 与 Release 一样在 ubuntu:22.04 容器里构建，glibc 下限固定为 2.35；其他平台不用容器
+    container: ${{ matrix.container }}
     timeout-minutes: 60
     env:
       NERI_BUILD_EPOCH: ${{ needs.prepare-build-metadata.outputs.build_epoch }}
@@ -114,20 +124,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          - platform: macos-15
             target: aarch64-apple-darwin
+            native_target: macos-aarch64
             artifact_name: macOS-arm64
-          - platform: macos-latest
+          - platform: macos-15
             target: x86_64-apple-darwin
+            native_target: macos-x86_64
             artifact_name: macOS-x64
           - platform: windows-2025
             target: x86_64-pc-windows-msvc
+            native_target: windows-x86_64
             artifact_name: Windows-x64
           - platform: ubuntu-22.04
+            container: ubuntu:22.04
             target: x86_64-unknown-linux-gnu
+            native_target: linux-x86_64
             artifact_name: Linux-x64
 
     steps:
+      # 裸 ubuntu:22.04 镜像没有 git，checkout 需要它拉取子模块
+      - name: Bootstrap Linux container
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git
+
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -135,14 +158,18 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libasound2-dev
+        shell: bash
+        run: bash scripts/linux/install-build-deps.sh
+
+      # 裸 ubuntu:22.04 容器里没有 npm，pnpm/action-setup 要用 npm 安装引导版 pnpm，
+      # 所以先装 Node；package.json 声明了 packageManager，这里关掉缓存，免得它先去找 pnpm。
+      # 后面的 Setup Node.js 再开 pnpm 缓存
+      - name: Setup Node.js for pnpm bootstrap
+        if: runner.os == 'Linux'
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 20
+          package-manager-cache: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271
@@ -158,6 +185,26 @@ jobs:
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Download FFmpeg
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ffmpeg-${{ matrix.native_target }}
+          path: .cache/ffmpeg-build/${{ matrix.native_target }}
+
+      - name: Download neural runtime
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: neural-${{ matrix.native_target }}
+          path: .cache/neural-build/${{ matrix.native_target }}
+
+      - name: Prepare native library bundle config
+        run: node scripts/native/bundle-config.mjs ${{ matrix.native_target }}
+
+      # 托盘库连同依赖打进 AppImage，与包里自带的 GLib 配套，新版 GLib 的发行版上托盘才打得开（#129）
+      - name: Prepare AppImage config
+        if: runner.os == 'Linux'
+        run: node scripts/linux/appimage-config.mjs ${{ matrix.target }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
@@ -188,12 +235,79 @@ jobs:
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v1
         env:
+          # 容器里没有 FUSE，AppImage 工具改为解包后运行
+          APPIMAGE_EXTRACT_AND_RUN: '1'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NERI_BUILD_EPOCH: ${{ env.NERI_BUILD_EPOCH }}
           NERI_BUILD_GIT_SHA: ${{ env.NERI_BUILD_GIT_SHA }}
           NERI_BUILD_UUID: ${{ env.NERI_BUILD_UUID }}
         with:
-          args: --target ${{ matrix.target }}
+          args: >-
+            --target ${{ matrix.target }}
+            --config .cache/native-bundle/${{ matrix.native_target }}.json
+            ${{ runner.os == 'Linux' && '--config .cache/linux/tauri.appimage.json' || '' }}
+
+      # Tauri 在 CI 上打的 DMG 没有背景与图标位置，用与发布相同的脚本重新生成
+      - name: Build macOS DMG with installer layout
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash scripts/macos/build-dmg.sh ${{ matrix.target }}
+
+      # 发布的 exe 与随包的动态库只能依赖系统自带的 DLL，不能要求用户另装 VC++ 运行库
+      - name: Check Windows runtime dependencies
+        if: runner.os == 'Windows'
+        shell: bash
+        run: >-
+          node scripts/windows/check-runtime-deps.mjs
+          src-tauri/target/${{ matrix.target }}/release/neri-player-desktop.exe
+          .cache/ffmpeg-build/${{ matrix.native_target }}
+          .cache/neural-build/${{ matrix.native_target }}
+
+      - name: Check Linux glibc floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: >-
+          bash scripts/linux/check-glibc.sh --max 2.35
+          src-tauri/target/${{ matrix.target }}/release/neri-player-desktop
+          .cache/ffmpeg-build/${{ matrix.native_target }}
+          .cache/neural-build/${{ matrix.native_target }}
+
+      # 托盘库及其依赖必须从包内解析，否则新版 GLib 的发行版上托盘仍打不开（#129）
+      - name: Check AppImage tray libraries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app_image in src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage; do
+            bash scripts/linux/check-appimage-tray.sh "$app_image"
+          done
+
+      # deb 按自己声明的依赖装上，和 AppImage 各实际启动一次
+      - name: Launch installed Linux packages
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bundle_root="src-tauri/target/${{ matrix.target }}/release/bundle"
+          bash scripts/smoke/launch-linux.sh "$bundle_root"/deb/*.deb "$bundle_root"/appimage/*.AppImage
+
+      # 从镜像里复制出来再启动，与用户拖进「应用程序」后的情形一致
+      - name: Launch installed macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash scripts/smoke/launch-dmg.sh src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+
+      # 静默安装后实际启动一次：界面能加载、之后不退出、再次打开时让位给已有实例
+      - name: Launch installed Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "No NSIS installer was generated" }
+          $installDir = Join-Path $env:RUNNER_TEMP "neri-install"
+          $process = Start-Process $setup.FullName -ArgumentList '/S', '/NS', "/D=$installDir" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Silent install failed with exit code $($process.ExitCode)" }
+          node scripts/smoke/launch-app.mjs (Join-Path $installDir 'neri-player-desktop.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage artifacts
         shell: bash
@@ -213,7 +327,6 @@ jobs:
               cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg artifacts/ 2>/dev/null || true
               ;;
             Windows-*)
-              cp src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi artifacts/ 2>/dev/null || true
               cp src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe artifacts/ 2>/dev/null || true
               ;;
             Linux-*)

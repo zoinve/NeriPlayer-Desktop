@@ -3,7 +3,12 @@
  * stableKey 生成规则与安卓端一致
  */
 import type { TrackInfo } from '@/stores/player'
-import { LtChannels, type ListenTogetherTrack } from './protocol'
+import { isServerTrack } from '@/modules/server/serverSong'
+import { isModTrack, MOD_SOURCE } from '@/modules/mods/songRef'
+import { isShareableChannel, LtChannels, type ListenTogetherTrack } from './protocol'
+import { setLtQueueReference } from './queue'
+import { orderLtStreamUrlsForPreference } from './streamQuality'
+import { trustedInboundStreamUrls } from '@/modules/playback/streamTrust'
 
 type PayloadRecord = Record<string, unknown>
 
@@ -75,43 +80,6 @@ function sanitizeOutboundMediaUri(mediaUri?: string): string | undefined {
   return v
 }
 
-// 入站 streamUrl 白名单：除 http(s) 外还要匹配曲目来源的 CDN 域名，
-// 否则任意房间成员都能把第三方 URL 伪装成音频直链投递到播放器
-export function isTrustedInboundStreamUrl(url?: string, channelId?: string): boolean {
-  if (!url) return false
-  const v = url.trim()
-  if (!v) return false
-  let parsed: URL
-  try {
-    parsed = new URL(v)
-  } catch {
-    return false
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
-  const host = parsed.hostname.toLowerCase()
-  if (!host) return false
-  switch (channelId) {
-    case LtChannels.NETEASE:
-      return host === 'music.126.net' || host.endsWith('.music.126.net')
-    case LtChannels.BILIBILI:
-      return host === 'bilivideo.com'
-        || host.endsWith('.bilivideo.com')
-        || host === 'bilivideo.cn'
-        || host.endsWith('.bilivideo.cn')
-        || host === 'hdslb.com'
-        || host.endsWith('.hdslb.com')
-    case LtChannels.YOUTUBE_MUSIC:
-      return host === 'googlevideo.com'
-        || host.endsWith('.googlevideo.com')
-        || host === 'youtube.com'
-        || host.endsWith('.youtube.com')
-        || host === 'youtube-nocookie.com'
-        || host.endsWith('.youtube-nocookie.com')
-    default:
-      return false
-  }
-}
-
 /**
  * TrackInfo -> ListenTogetherTrack
  * 解析 track.id / syncPayload -> 填充 channelId/audioId/subAudioId/playlistContextId
@@ -119,6 +87,7 @@ export function isTrustedInboundStreamUrl(url?: string, channelId?: string): boo
 export function trackInfoToLtTrack(
   track: TrackInfo,
   streamUrl?: string,
+  streamUrls?: readonly string[],
 ): ListenTogetherTrack {
   const payload = (track.syncPayload || null) as PayloadRecord | null
   const payloadChannel = readPayloadString(payload, 'channelId', 'channel_id')
@@ -137,7 +106,13 @@ export function trackInfoToLtTrack(
   let playlistContextId: string | undefined
   let mediaUri: string | undefined
 
-  if (track.id.startsWith('netease:') || payloadChannel === LtChannels.NETEASE) {
+  if (isModTrack(track)) {
+    channelId = LtChannels.MOD
+    audioId = track.id.slice(MOD_SOURCE.length + 1)
+  } else if (isServerTrack(track) || payloadChannel === LtChannels.SUBSONIC) {
+    channelId = LtChannels.SUBSONIC
+    audioId = payloadAudioId || track.id.replace(/^subsonic:/, '')
+  } else if (track.id.startsWith('netease:') || payloadChannel === LtChannels.NETEASE) {
     channelId = LtChannels.NETEASE
     audioId = payloadAudioId || track.id.replace(/^netease:/i, '')
   } else if (track.id.startsWith('qq:') || payloadChannel === LtChannels.QQ_MUSIC) {
@@ -146,11 +121,12 @@ export function trackInfoToLtTrack(
     audioId = payloadAudioId || track.id.replace(/^qq:/i, '')
   } else if (track.id.startsWith('bilibili:') || payloadChannel === LtChannels.BILIBILI) {
     channelId = LtChannels.BILIBILI
-    audioId = payloadAudioId || track.id.replace(/^bilibili:/i, '')
+    const localIdentity = track.id.replace(/^bilibili:/i, '').split(':')
+    audioId = payloadAudioId || localIdentity[0] || ''
     // 优先 syncPayload.subAudioId, 否则从 album 字段提取 cid
     subAudioId = payloadSubAudioId
     if (!subAudioId) {
-      const cidMatch = track.album?.match(/^Bilibili\|(.+)$/i)
+      const cidMatch = track.album?.match(/^Bilibili\|([^|]+)(?:\|.*)?$/i)
       if (cidMatch?.[1]) subAudioId = cidMatch[1]
     }
   } else if (
@@ -181,35 +157,45 @@ export function trackInfoToLtTrack(
     mediaUri = sanitizeOutboundMediaUri(payloadMediaUri)
   }
 
-  if (!mediaUri && payloadMediaUri) {
+  const ownedElsewhere = channelId === LtChannels.SUBSONIC || channelId === LtChannels.MOD
+  if (!mediaUri && payloadMediaUri && !ownedElsewhere) {
     mediaUri = sanitizeOutboundMediaUri(payloadMediaUri)
   }
 
   const stableKey = buildStableKey(channelId, audioId, subAudioId, playlistContextId)
+  const trustedStreamUrls = trustedInboundStreamUrls(channelId, streamUrls, streamUrl)
 
-  return {
+  const ltTrack: ListenTogetherTrack = {
     stableKey,
     channelId,
     audioId,
     subAudioId,
     playlistContextId,
     mediaUri,
-    streamUrl: isTrustedInboundStreamUrl(streamUrl, channelId)
-      ? streamUrl?.trim()
-      : undefined,
+    streamUrl: trustedStreamUrls[0],
+    streamUrls: trustedStreamUrls,
     name: track.title,
     artist: track.artist,
     album: track.album || undefined,
     durationMs: track.durationMs,
-    coverUrl: track.coverUrl || undefined,
+    // 服务器封面地址带着用户自己的服务器地址，不能发给别人；模组的封面别人也打不开
+    coverUrl: ownedElsewhere ? undefined : track.coverUrl || undefined,
   }
+  if (track.playlistKey) {
+    try {
+      setLtQueueReference(ltTrack, JSON.parse(track.playlistKey))
+    } catch {
+      // 本地歌单的旧 playlistKey 并非房间引用，保留默认匹配路径
+    }
+  }
+  return ltTrack
 }
 
 /**
  * ListenTogetherTrack -> TrackInfo
  * 按 channelId 构造 Desktop 的 id 格式, 并回填 syncPayload 供播放/同步复用
  */
-export function ltTrackToTrackInfo(lt: ListenTogetherTrack): TrackInfo {
+export function ltTrackToTrackInfo(lt: ListenTogetherTrack, preferredQuality?: string): TrackInfo {
   let id: string
   let album = lt.album || ''
   let source: string
@@ -226,11 +212,12 @@ export function ltTrackToTrackInfo(lt: ListenTogetherTrack): TrackInfo {
       source = 'qq'
       break
     case LtChannels.BILIBILI:
-      id = `bilibili:${lt.audioId}`
+      id = `bilibili:${lt.audioId}${lt.subAudioId ? `:${lt.subAudioId}` : ''}`
       source = 'bilibili'
       // 用 subAudioId 重建 album 中的 cid 信息
       if (lt.subAudioId) {
-        album = `Bilibili|${lt.subAudioId}`
+        const bvid = album.match(/^Bilibili\|[^|]+\|([^|]+)$/i)?.[1]
+        album = `Bilibili|${lt.subAudioId}${bvid ? `|${bvid}` : ''}`
       }
       break
     case LtChannels.YOUTUBE_MUSIC:
@@ -248,15 +235,19 @@ export function ltTrackToTrackInfo(lt: ListenTogetherTrack): TrackInfo {
     channelId: lt.channelId,
     audioId: lt.audioId,
   }
+  // 房间协议只保留显示歌手，留本机来源标记供取得平台作者后比较
+  if (lt.artist.trim()) syncPayload.listenTogetherDisplayArtist = lt.artist.trim()
   if (lt.subAudioId) syncPayload.subAudioId = lt.subAudioId
   if (playlistContextId) syncPayload.playlistContextId = playlistContextId
   if (mediaUri) syncPayload.mediaUri = mediaUri
 
   // 入站 streamUrl 必须过白名单再用作 audioUrl，未通过则回落到本地解析（audioUrl 置空）;
-  // mediaUri 仅作身份/回落，不作为可信直链
-  const trustedStreamUrl = isTrustedInboundStreamUrl(lt.streamUrl, lt.channelId)
-    ? lt.streamUrl
-    : undefined
+  // mediaUri 仅作身份/回落，不作为可信直链。房主标了音质时按听众自己的偏好排序
+  const trusted = trustedInboundStreamUrls(lt.channelId, lt.streamUrls, lt.streamUrl)
+  const trustedStreamUrls = preferredQuality
+    ? orderLtStreamUrlsForPreference(trusted, lt.channelId, preferredQuality)
+    : trusted
+  if (trustedStreamUrls.length) syncPayload.streamUrls = trustedStreamUrls
 
   return {
     id,
@@ -266,7 +257,7 @@ export function ltTrackToTrackInfo(lt: ListenTogetherTrack): TrackInfo {
     durationMs: lt.durationMs,
     coverUrl: lt.coverUrl || '',
     // 播放优先可信 streamUrl; 不可信则留空由播放层自行按平台重新解析
-    audioUrl: trustedStreamUrl || '',
+    audioUrl: trustedStreamUrls[0] || '',
     source,
     syncPayload,
   }
@@ -297,6 +288,14 @@ export function buildStableKey(
   return `${channelId}:${audioId}`
 }
 
+export function hasSameLtTrackSequence(
+  first: readonly ListenTogetherTrack[],
+  second: readonly ListenTogetherTrack[],
+): boolean {
+  return first.length === second.length
+    && first.every((track, index) => !!track.stableKey && track.stableKey === second[index].stableKey)
+}
+
 /**
  * 将当前播放队列映射为可分享的 ListenTogetherTrack 数组
  * 默认排除 local 曲目, 对齐 Android includeLocal=false
@@ -307,14 +306,11 @@ export function toShareableQueueSnapshot(
   shareAudioLinks: boolean = true,
   currentStreamUrl?: string,
   includeLocal: boolean = false,
+  currentStreamUrls?: readonly string[],
 ): { queue: ListenTogetherTrack[]; resolvedIndex: number } {
   const result: ListenTogetherTrack[] = []
   // 当前曲被 QQ/local 过滤时没有合法共享索引，绝不能回退到首项
   let resolvedIndex = -1
-  const currentTrack = queue[currentIndex]
-  const currentStableKey = currentTrack
-    ? trackInfoToLtTrack(currentTrack).stableKey
-    : null
 
   for (let i = 0; i < queue.length; i++) {
     const track = queue[i]
@@ -322,22 +318,19 @@ export function toShareableQueueSnapshot(
     const ltTrack = trackInfoToLtTrack(
       track,
       isCurrentTrack && shareAudioLinks ? currentStreamUrl : undefined,
+      isCurrentTrack && shareAudioLinks ? currentStreamUrls : undefined,
     )
     // QQ Music 没有 Android 对应频道，不能让 Android 把它改写成 netease
     // 后再参与 currentIndex/stableKey 仲裁；跨端房间统一排除这类曲目
     if (
-      ltTrack.channelId === LtChannels.QQ_MUSIC
-      || (!includeLocal && ltTrack.channelId === LtChannels.LOCAL)
+      !isShareableChannel(ltTrack.channelId)
+      && !(includeLocal && ltTrack.channelId === LtChannels.LOCAL)
     ) {
       continue
     }
+    // 当前项的原始位置能区分重复曲目，并保留过滤后的队列顺序
+    if (isCurrentTrack) resolvedIndex = result.length
     result.push(ltTrack)
-  }
-
-  // 找到 currentStableKey 在结果中的位置
-  if (currentStableKey) {
-    const idx = result.findIndex(t => t.stableKey === currentStableKey)
-    if (idx >= 0) resolvedIndex = idx
   }
 
   // 队列上限：以当前曲为中心截窗（对齐 Android boundedAroundStableKey），
@@ -346,7 +339,10 @@ export function toShareableQueueSnapshot(
     const half = Math.floor(MAX_SHAREABLE_QUEUE_SIZE / 2)
     const end = Math.min(result.length, Math.max(resolvedIndex - half, 0) + MAX_SHAREABLE_QUEUE_SIZE)
     const start = Math.max(0, end - MAX_SHAREABLE_QUEUE_SIZE)
-    return { queue: result.slice(start, end), resolvedIndex: resolvedIndex - start }
+    return {
+      queue: result.slice(start, end),
+      resolvedIndex: resolvedIndex < 0 ? -1 : resolvedIndex - start,
+    }
   }
 
   return { queue: result, resolvedIndex }

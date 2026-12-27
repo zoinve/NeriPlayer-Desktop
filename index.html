@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NeriPlayer</title>
     <script src="/theme-init.js"></script>
+    <script src="/webkit-compat.js"></script>
     <style>
       /* 本地字体 — 零网络依赖 */
       @font-face {
@@ -12,7 +13,8 @@
         font-style: normal;
         font-weight: 100 700;
         font-display: block;
-        src: url(/fonts/MaterialSymbolsRounded.woff2) format('woff2');
+        /* 新增图标后运行 python scripts/subset-symbols.py */
+        src: url(/fonts/MaterialSymbolsRounded.ttf) format('truetype');
       }
       @font-face {
         font-family: 'Inter';
@@ -21,6 +23,8 @@
         font-display: swap;
         src: url(/fonts/Inter-Variable.woff2) format('woff2');
       }
+      /* MiSans 在 WebView2 里偏粗：正文 400 用更细的 Normal（分片见 misans-normal/，后声明优先），
+         Regular 只兜底分片没覆盖的字；其余每档往细挪一级，800 以上才用 Bold */
       @font-face {
         font-family: 'MiSans';
         font-style: normal;
@@ -33,19 +37,26 @@
         font-style: normal;
         font-weight: 500;
         font-display: swap;
-        src: url(/fonts/MiSans-Medium.woff2) format('woff2');
+        src: url(/fonts/MiSans-Regular.woff2) format('woff2');
       }
       @font-face {
         font-family: 'MiSans';
         font-style: normal;
         font-weight: 600;
         font-display: swap;
-        src: url(/fonts/MiSans-Semibold.woff2) format('woff2');
+        src: url(/fonts/MiSans-Medium.woff2) format('woff2');
       }
       @font-face {
         font-family: 'MiSans';
         font-style: normal;
         font-weight: 700;
+        font-display: swap;
+        src: url(/fonts/MiSans-Semibold.woff2) format('woff2');
+      }
+      @font-face {
+        font-family: 'MiSans';
+        font-style: normal;
+        font-weight: 800 900;
         font-display: swap;
         src: url(/fonts/MiSans-Bold.woff2) format('woff2');
       }
@@ -71,6 +82,7 @@
         vertical-align: middle;
       }
     </style>
+    <link rel="stylesheet" href="/fonts/misans-normal/MiSans-Normal.css" />
   </head>
   <body>
     <div id="app"></div>

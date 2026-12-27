@@ -1,678 +1,340 @@
-[English](./README_EN.md) | [中文](./README.md)
-
-<h1 align="center">NeriPlayer Desktop</h1>
-
 <div align="center">
 
-<h3>✨ Multi-source streaming, local control, rich lyrics, and self-hosted sync — on Windows / macOS / Linux 🎵</h3>
+English | [中文](./README.md)
+
+<img src="docs/images/readme/readme-banner.svg" width="100%" alt="NeriPlayer for the desktop" />
+
+<h1>NeriPlayer Desktop</h1>
+
+<h3>Songs from everywhere, in one player, on your computer too</h3>
 
 <p>
-  <a href="https://github.com/cwuom/NeriPlayer-Desktop/releases">
-    <img alt="Downloads" src="https://img.shields.io/github/downloads/cwuom/NeriPlayer-Desktop/total?style=social" />
-  </a>
-  <a href="https://github.com/cwuom/NeriPlayer-Desktop/releases">
-    <img alt="Release" src="https://img.shields.io/github/v/release/cwuom/NeriPlayer-Desktop?include_prereleases&label=Release" />
-  </a>
-  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-desktop-4C8BF5" />
-  <a href="https://github.com/cwuom/NeriPlayer-Desktop/actions/workflows/build.yml">
-    <img alt="CI" src="https://github.com/cwuom/NeriPlayer-Desktop/actions/workflows/build.yml/badge.svg" />
-  </a>
-  <a href="./LICENSE">
-    <img alt="License" src="https://img.shields.io/badge/License-MIT-green" />
-  </a>
-  <a href="https://t.me/ouom_pub">
-    <img alt="Telegram" src="https://img.shields.io/badge/Telegram-@ouom__pub-blue" />
-  </a>
+The name and icon are inspired by Kazamata Neri (风又音理), a character from 星空鉄道とシロの旅.
+</p>
+
+<p><strong>Native GPUI edition · Windows x64 · Linux x64 / ARM64</strong></p>
+
+<p><strong>The project and its maintainers accept no sponsorship, donations, or commercial funding of any kind.</strong></p>
+
+<p>
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/releases/latest"><img width="210" alt="Download for desktop" src="https://img.shields.io/badge/Download_for_desktop-4F5B92?style=for-the-badge" /></a>
+  &nbsp;
+  <a href="https://github.com/cwuom/NeriPlayer/releases/latest"><img width="120" alt="Get the Android app" src="https://img.shields.io/badge/Android_app-6B7280?style=for-the-badge" /></a>
+  &nbsp;
+  <a href="https://neri.kano.kim"><img width="90" alt="Visit the website" src="https://img.shields.io/badge/Website-6B7280?style=for-the-badge" /></a>
 </p>
 
 <p>
-  <img src="app-icon.png" width="200" alt="NeriPlayer Desktop logo" />
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/zoinve/NeriPlayer-Desktop?label=stable" /></a>
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/zoinve/NeriPlayer-Desktop/total?label=downloads" /></a>
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/actions/workflows/build.yml"><img alt="Build status" src="https://github.com/zoinve/NeriPlayer-Desktop/actions/workflows/build.yml/badge.svg" /></a>
+  <a href="https://t.me/ouom_pub"><img alt="Telegram channel" src="https://img.shields.io/badge/Telegram-@ouom__pub-26A5E4?logo=telegram&logoColor=white" /></a>
 </p>
 
-<p>
-The project name and icon are inspired by "Kazamata Neri" from
-"星空鉄道とシロの旅".
-</p>
+<p><img src="docs/images/readme/hero-en.webp" width="100%" alt="Two windows: the light home page with Private Radio, the daily mix, and recommended songs, and in front of it the player with a cover on the left and large lyrics lighting up word by word on the right" /></p>
 
-<p>
-NeriPlayer Desktop is the desktop port of
-<a href="https://github.com/cwuom/NeriPlayer">NeriPlayer (Android)</a>,
-built with <strong>Tauri 2 + Vue 3 + Rust</strong>. It shares the same
-cloud-sync and Listen Together protocols with the Android app, and focuses
-on multi-source exploration, online playback, local control, and
-user-owned data.
-</p>
+<br>
 
-🚧 <strong>Work in progress</strong>
+<table>
+<tr>
+<td width="46%"><a href="#lyrics-large-lit-word-by-word-with-the-translation-below"><img src="docs/images/readme/highlight-lyrics-en.svg" width="100%" alt="Animated lyrics beside a cover: one line lights up word by word, with its translation below" /></a></td>
+<td width="54%">
+<h3>Word-by-word lyrics</h3>
+<p>Each word lights up as it is sung, with the translation or romanization below. Click any line to play from there.</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#desktop-lyrics-in-view-while-you-do-something-else"><img src="docs/images/readme/highlight-desktop-lyrics-en.svg" width="100%" alt="A lyric line changing color word by word above two other windows" /></a></td>
+<td width="54%">
+<h3>Desktop lyrics</h3>
+<p>Lyrics float above your documents and web pages. Lock them and the mouse passes straight through.</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#something-to-play-as-soon-as-you-open-it"><img src="docs/images/readme/highlight-roaming-en.webp" width="100%" alt="The Private Radio card on the home page, with scenes, moods, genres, and languages" /></a></td>
+<td width="54%">
+<h3>Private Radio</h3>
+<p>Pick a mood or a scene and it keeps playing. A new daily mix waits right beside it.</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#sound-the-way-you-like-it"><img src="docs/images/readme/highlight-sound.svg" width="100%" alt="A ten-band equalizer curve moving gently" /></a></td>
+<td width="54%">
+<h3>Effects and exclusive output</h3>
+<p>29 presets, a 10-band equalizer, and AutoEQ headphone corrections. On Windows it can take over the sound card and play each song at its own sample rate.</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#listen-with-friends-one-skips-everyone-changes"><img src="docs/images/readme/highlight-together.svg" width="100%" alt="A computer and a phone connected to one cloud, both covers changing at the same time" /></a></td>
+<td width="54%">
+<h3>Listen with friends</h3>
+<p>Computers and phones share one room: one person skips, everyone changes. On the same Wi-Fi, several devices can play as one.</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#sync-the-same-playlists-on-every-device"><img src="docs/images/readme/highlight-sync.svg" width="100%" alt="A heart flies from the computer into the reader's own folder, then to the phone" /></a></td>
+<td width="54%">
+<h3>Sync across devices</h3>
+<p>Playlists, favorites, and listening stats are the same on your computer and phone, kept in your own GitHub or cloud drive.</p>
+</td>
+</tr>
+</table>
+
+<p><a href="#download-and-install">Install</a> &nbsp;·&nbsp; <a href="#songs-from-everywhere-in-one-queue">One queue for every source</a> &nbsp;·&nbsp; <a href="#the-music-on-your-computer-pick-a-folder-and-it-is-sorted">Your own files</a> &nbsp;·&nbsp; <a href="#no-need-to-switch-back">Tray and shortcuts</a> &nbsp;·&nbsp; <a href="#questions">Questions</a></p>
 
 </div>
 
-> [!CAUTION]
-> **Project & documentation status (read this first)**
->
-> - The desktop port is at an early stage of development. A significant
->   part of this document is currently **placeholder text**: the
->   described features may be unimplemented, only partially implemented,
->   or diverge from actual behavior.
-> - Some implementations are not yet solid and may, in the worst case,
->   **corrupt or lose data**. Do not treat this app as the only copy of
->   your data; export and back up important playlists and configs first.
-> - Maintainer capacity is limited, and this repository **may become
->   unmaintained** in the future. The desktop port is meant to be
->   community-driven — please pick up issues, send PRs, or fork and
->   carry it forward if maintenance stalls.
-> - When the documentation and actual behavior disagree, the source code
->   is the truth; documentation fixes are welcome.
+## Download and install
 
----
+[Native 0.1.0](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.0) uses GPUI and the Rust playback engine. Choose one file under **Assets**:
 
-> [!WARNING]
-> This project is for learning and research purposes only. Do not use it
-> for illegal purposes.
->
-> This project and its maintainer do not accept any form of sponsorship,
-> donation, or commercial funding.
-
----
-
-> [!NOTE]
-> NeriPlayer Desktop does not provide a public cloud music library or media
-> distribution service. Online audio capabilities depend on your
-> authorization on third-party platforms. VIP or restricted content still
-> follows the original platform rules.
-
----
-
-## Start here
-
-If you only want to try the app, start with
-[Getting Started](#getting-started).
-If you want to understand what makes the project different, read
-[Why it stands out](#why-it-stands-out) and [Key Features](#key-features).
-If you plan to contribute, read [CONTRIBUTING_EN.md](./CONTRIBUTING_EN.md).
-If you care about how this relates to the Android app, jump to
-[Relationship with the Android app](#relationship-with-the-android-app).
-
-```text
-NeriPlayer Desktop
-├── Multi-source playback: NetEase / QQ Music / Bilibili / YouTube Music + local files
-├── Local-first data: playlists, favorites, recent plays, stats, downloads, settings
-├── User-owned sync: GitHub / WebDAV metadata sync (interoperable with Android)
-├── Rich playback: Rust audio engine, AMLL word-synced lyrics, fluid shader background
-└── Listen Together: real-time rooms on the same protocol as Android
-```
-
----
-
-## About
-
-NeriPlayer Desktop is a **Tauri 2** application: a **Vue 3** frontend and a
-**Rust** backend communicate over the IPC bridge. The Rust side owns audio
-playback, all platform network requests, request signing/crypto, the
-filesystem, and cloud sync; the frontend never talks to music platforms
-directly.
-
-Current positioning:
-
-- **Account as capability**: third-party platform authorization enables
-  search, playback, playlists, and favorites. Login uses a built-in WebView
-  window that captures cookies automatically (including HttpOnly); manual
-  cookie import is also supported.
-- **Local-first**: playlists, favorites, recent plays, playback stats,
-  downloads, settings, and auth data are stored locally by default.
-- **Optional sync**: playlists, favorites, recent plays, and playback stats
-  can be synced to your own GitHub repository or a WebDAV remote file — in
-  a format fully interoperable with the Android app.
-- **Privacy and account safety first**: sync is intentionally
-  decentralized; nothing is written back to third-party music platforms,
-  avoiding their risk-control systems.
-- **Aligned with Android**: features, interactions, sync data models, the
-  Listen Together protocol, and the version-name format all track the
-  Android app.
-
----
-
-## Why it stands out
-
-- **A real Rust playback engine, not a wrapper around a system player**:
-  `PlayerEngine` uses **cpal** for output and **symphonia** for decoding
-  (MP3 / AAC / FLAC / OGG Vorbis / WAV / PCM / ADPCM / MP4 containers),
-  with three playback paths: local file, in-memory bytes, and network
-  streams. Streams use progressive (growing) buffering and adaptive Range
-  fetching, so playback survives slow networks; fragmented audio supports
-  fast seeks and silent paused scrubbing.
-- **Tunable sound**: fade on pause/resume, crossfade on track change
-  (durations configurable), playback speed, loudness gain, per-track
-  real-time loudness normalization, and a 5-band equalizer
-  (60 / 230 / 910 / 3600 / 14000 Hz, presets + manual, ±15 dB).
-- **Apple Music-style lyrics**: rendering is built on
-  [applemusic-like-lyrics](https://github.com/amll-dev/applemusic-like-lyrics)
-  (embedded as a submodule), with word-by-word highlighting, translated
-  lyrics, lyric blur, font scaling, per-source global offsets plus a
-  per-track offset; NetEase YRC word-synced lyrics are wired end to end.
-- **Lyrics come from more than one source**: QQ Music → NetEase → LRCLIB,
-  preferring platform track IDs and falling back to title/artist/duration
-  matching with duration-error scoring.
-- **GLSL fluid background**: the Now Playing page renders a WebGL
-  `HyperBackground` shader driven by cover colors and the live audio
-  level; cover-blur backgrounds and custom background images
-  (blur/opacity adjustable) are also supported.
-- **Cross-device sync is field-level interop, not just "both speak
-  WebDAV"**: the Rust ProtoBuf models align tag-by-tag with the Android
-  app's `SyncDataModels.kt` `@ProtoNumber`s, merging is three-way against
-  a base snapshot, and the data-saver format is ProtoBuf + GZIP + Base64.
-  The same remote can be read and written alternately by both apps.
-- **Listen Together speaks the Android protocol**: the desktop client
-  connects to the same Cloudflare Workers server, with rooms, roles,
-  queue sync, repeat/shuffle sync, member-control requests, and a
-  stream-link sharing switch.
-- **Desktop-grade, not a webpage in a box**: frameless custom title bar
-  (native unified-toolbar traffic lights on macOS), full keyboard
-  shortcuts, pointer drag reordering, multi-select toolbar, context
-  menus, system media keys with SMTC / MPRIS integration, and
-  single-instance protection.
-- **Credential storage designed for the desktop threat model**: release
-  builds keep platform cookies, the GitHub token, and the WebDAV password
-  in app-side encrypted files (mirroring Android's
-  EncryptedSharedPreferences) instead of triggering keychain prompts for
-  an unsigned app; logs are sanitized.
-- **A diagnostics loop**: the Debug page ships connectivity probes, a
-  live log viewer, crash-report management, and debug-report export;
-  persistent file logging and log levels are configurable.
-
----
-
-## Getting Started
-
-### a. Download a Release (recommended)
-
-1. Go to [GitHub Releases](https://github.com/cwuom/NeriPlayer-Desktop/releases)
-2. Pick your installer:
-
-| Platform | Asset | Notes |
+| Platform | File | Start |
 | --- | --- | --- |
-| Windows | `.msi` / `.exe` (NSIS) | x64; needs the WebView2 runtime (bundled with Win10/11) |
-| macOS (Apple Silicon) | `*-adhoc.dmg` (arm64) | macOS 11.0+ |
-| macOS (Intel) | `*-adhoc.dmg` (x64) | macOS 10.15+ |
-| Linux | `.deb` / `.rpm` / `.AppImage.tar.gz` | x64; requires WebKitGTK 4.1 |
+| Windows 10/11 x64 | `NeriPlayer-Native-0.1.0-win-x64.zip` | Extract and run `NeriPlayer.exe` |
+| Linux x86_64 | `neriplayer-native_0.1.0_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.0_amd64.deb` |
+| Linux AArch64 | `neriplayer-native_0.1.0_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.0_arm64.deb` |
+
+Linux requires glibc 2.39+, Wayland and Vulkan. Check the package against `SHA256SUMS`. The native app stores its own settings and queue. [Build and test notes](experiments/gpui-player/README.md).
+
+### Upstream Vue/Tauri edition
+
+The installation options, screenshots and feature descriptions below refer to the upstream edition. Native feature coverage is tracked [separately](experiments/gpui-player/MIGRATION.md).
+
+1. Open the [latest stable release](https://github.com/cwuom/NeriPlayer-Desktop/releases/latest), find the file for your computer under **Assets** using the table below, and download it.
+2. Open the downloaded file and follow the prompts.
+3. Start by adding the music folders on your computer, or sign in to the platforms you use in Settings → Accounts.
+
+| Your computer | Download the file with this in its name | Size |
+| :--- | :--- | :--- |
+| Windows 10 or 11 (64-bit) | `x64-setup.exe` | about 45 MB |
+| Mac with an M-series chip (macOS 11 or later) | `aarch64-adhoc.dmg` | about 55 MB |
+| Mac with an Intel chip (macOS 10.15 or later) | `x64-adhoc.dmg` | about 57 MB |
+| Debian, Ubuntu, and relatives | `.deb` | about 56 MB |
+| Fedora, openSUSE, and relatives | `.rpm` | about 56 MB |
+| Other Linux distributions | `.AppImage.tar.gz`, extract and run | about 133 MB |
+
+**The system will not let you open it?** The packages carry no paid signature, so the first launch needs your approval:
+
+- **Windows**: choose More info → Run anyway
+- **macOS**: drag the app into Applications, open it once, then choose Open Anyway in System Settings → Privacy & Security
+
+You do not need to come back here for updates: check for them in Settings → About (deb and rpm installs excepted). Detailed requirements and help for each platform are in the [user guide](./docs/user-guide_EN.md#installation-and-updates).
+
+> [!CAUTION]
+> **Photosensitive epilepsy notice for Linux**: the dynamic background of the player **flickers** on Linux when the background or page changes, and no setting can remove this, so it is off by default. If you or someone near you has photosensitive epilepsy or is sensitive to flashing, do **not** turn it on in Settings → Now Playing → Dynamic background; use the blurred cover background instead. The Windows and macOS builds are not affected.
+
+**On your phone too.** Get the Android app from [NeriPlayer](https://github.com/cwuom/NeriPlayer).
+
+## New here? Start with this
+
+| What you want | How to do it |
+| :--- | :--- |
+| Play the music already on your computer | Open Library → Local → Local Files and add your music folders. No sign-in needed |
+| Play NetEase Cloud Music or Bilibili | Sign in under Settings → Accounts. Your playlists and favorites appear in Library; search for anything else in Explore |
+| Play YouTube Music | Turn on the YouTube international mode in Settings → Home & content. Your network must reach YouTube |
+| Play music from your own server | Add Navidrome or another OpenSubsonic-compatible server under Settings → Accounts, then open Library → Music servers |
+| Bring a playlist from elsewhere | In Library → Local → Playlists, choose Import M3U |
+| Share playlists with your phone | Connect both to the same GitHub repository or WebDAV target in Backup & Sync |
+| Keep listening with the window closed | That is the default: the window goes to the tray and the music plays on |
+
+## What it is like to use
+
+### Songs from everywhere, in one queue
+
+The songs you want are often scattered over several apps. In NeriPlayer, one song can come from NetEase Cloud Music, the next from Bilibili, and the one after that from a lossless file on your disk, all in one queue. Favorites, lyrics, effects, and the player are shared too.
+
+<img src="docs/images/readme/sources-en.svg" width="100%" alt="Illustration: songs from NetEase Cloud Music, Bilibili, YouTube Music, and files on your computer flow into one queue" />
+
+- **Find**: search by platform in Explore, or paste a link someone sent you
+- **Queue**: put a song next, or drag songs into the order you want
+- **Mix**: your own playlists can hold platform songs and local files side by side
+- **Bring your own server**: connect Navidrome and browse it by album, song, or artist. Playback and downloads use the original files
+- **Fall back**: when a NetEase song cannot play in full, the app can look for the same song on your computer first, then on Bilibili. Both can be turned on or off
+
+### Something to play as soon as you open it
+
+Private Radio and the daily mix sit at the top of the home page. Pick a mood, scene, genre, or language and the radio keeps going; click a cover in the daily mix to start there. Both cards appear after you sign in to NetEase Cloud Music.
+
+- **Continue listening** keeps the playlists you opened last, from any platform
+- **Arrange the home page** from its top right corner: drag sections around or hide them
+- **Playlists stay at hand** in the sidebar, which you can resize or collapse to icons
+
+### Lyrics: large, lit word by word, with the translation below
+
+Click the cover at the bottom to open the player: the cover on one side, large lyrics on the other. Each word lights up as it is sung, the lines around it fade, and the background slowly flows in the colors of the cover.
+
+<img src="docs/images/readme/player-en.webp" width="100%" alt="The player: cover and controls on the left; on the right the current line lights up from left to right, with a translation below" />
+
+- **Lyrics find themselves** in NetEase, QQ Music, Kugou, LRCLIB, and AMLL. Pick another match or edit them if they are wrong
+- **Lyrics with only line timing** can light up word by word too: turn on automatic timing and your computer listens to the song and times each word
+- **Click a line** to play from there
+- **Make a poster**: right-click the lyrics, choose some lines, and save or copy a picture with the cover
+- **Out of step?** Shift the timing for one source or one song
+
+### Desktop lyrics: in view while you do something else
+
+Lyrics float above your other windows, with your choice of font, colors, outline, and position. Lock them and clicks go straight to whatever is behind.
+
+<img src="docs/images/readme/desktop-lyrics-en.svg" width="100%" alt="Animated illustration: a lyric line changing color word by word above two document windows, with media keys and a tray icon in the taskbar" />
+
+On a Mac, lyrics can also live in the menu bar.
+
+### No need to switch back
+
+- **Media keys** work as they are, and the system's media panel shows the cover and progress
+- **Tray**: close the window and the music plays on; change songs and volume from the tray icon
+- **Shortcuts**: Space pauses, arrow keys seek. Turn on global shortcuts to control playback from any program. [Full list](./docs/user-guide_EN.md#default-shortcuts)
+- **Less memory**: with Lightweight Mode, closing to the tray frees the memory used by the interface while the music keeps playing
+
+### The music on your computer: pick a folder and it is sorted
+
+No sign-in and no connection needed. Add your music folders and the songs are grouped by artist, ready to search, sort, and add to playlists.
+
+<img src="docs/images/readme/library-en.webp" width="100%" alt="Left: the library with round artist covers. Right: listening stats with total time, most played songs, and music mood" />
+
+- **New songs appear by themselves**, and so do changes and deletions
+- **Fix the details**: edit titles, artists, and albums
+- **Your files stay put**: removing a folder from the library leaves the files on your disk
+- **Everything counted**: see who you listen to most, for how long, and in which mood
+
+### Sound the way you like it
+
+Pick a preset and hear the change at once, shape the equalizer yourself, or paste an AutoEQ headphone correction. Headphones and speakers can each keep their own effects.
+
+<img src="docs/images/readme/sound-en.webp" width="100%" alt="The effects page with preset cards such as original, pop, vocal boost, bass boost, warm, live, night, and hi-fi headphones" />
+
+- **Playback does not go through the browser engine**: native code decodes and plays the audio, however busy the interface is
+- **Karaoke** separates vocals from the music as you listen, each with its own volume, for any song. The model runs on your computer; the first use downloads about 104 MB
+- **Exclusive output** on Windows bypasses the system mixer and plays each song at its own sample rate, falling back to the normal mode when the device refuses
+- **Speed and pitch** are separate; songs can fade into each other, and loudness normalization evens out the volume
+- **Changing devices** is fine: unplug headphones or switch speakers and playback continues on the new device
+
+### Listen with friends: one skips, everyone changes
+
+Open a cloud room, send the invitation, and hear the same song together. Play, pause, skips, and position stay in step, computers and phones can share a room, and dropped connections come back by themselves.
+
+<img src="docs/images/readme/together-cloud-en.svg" width="100%" alt="Animated illustration: a computer and a friend's phone in one cloud room; skipping on the computer changes the cover and title on both" />
+
+Computers, phones, and tablets on the same Wi-Fi can also become one sound system, without a server and without signing in on each of them. Every device aligns its clock and loads the song first, then all start at one agreed moment.
+
+<img src="docs/images/readme/together-lan-en.svg" width="100%" alt="Animated illustration: the host computer sends a song to four phones; each shows Ready, and at the agreed moment all five waveforms start on the same line" />
+
+### Sync: the same playlists on every device
+
+With sync on, playlists, favorites, recent plays, and listening stats are the same on your computer and phone. Changes upload within seconds and reach the others on their next sync.
+
+<img src="docs/images/readme/sync-en.svg" width="100%" alt="Animated illustration: a heart on the computer goes into your own GitHub or WebDAV storage, then appears on a phone and another computer" />
+
+- **It stays with you**: in your own GitHub repository or a cloud drive with WebDAV, never on the developers' servers
+- **Edits on both sides are merged**, so the last upload does not overwrite the others
+- **Only records are synced**, not music files
+
+Turn it on in Settings → Backup & Sync after updating every device to the latest version. The synced files are not encrypted, so keep the repository private. [Detailed steps](./docs/user-guide_EN.md#github-sync).
+
+### Steady, with a way back when something breaks
+
+- **Graphics driver trouble**: if the interface cannot start, the app switches to compatibility rendering, tries again, and tells you why
+- **The interface recovers**: when the web component exits unexpectedly it reloads, back to the same page and position
+- **Power loss during an update**: the next start first restores a working version
+- **Unfinished downloads** queue up again when you reopen the app
+- **No half-written files**: settings, playlists, and downloads replace the old file only once they are complete
+
+### Light and dark, in the colors of the song
+
+Both light and dark, with a theme color that follows the cover or one you choose. The background picture, fonts, interface size, and app icon are yours to change, in Simplified Chinese, Traditional Chinese, English, or Japanese.
+
+<img src="docs/images/readme/themes-en.webp" width="100%" alt="Left: the home page in light mode. Right: a playlist in dark mode with the current song highlighted" />
+
+### Mods: add something of your own
+
+Let snow fall on the player page, change the icons for a festival, replace the home page with one of your own, or plug in a music source you wrote. Mods do all of this. A mod is one `.zip` or `.js` file: install it, turn it on, done. **Mods made for the phone work on a computer unchanged.**
+
+- **Eleven are built in**: snowfall, aurora, starry sky, falling petals, fireworks, sky lanterns, and Festivals, which changes the icons on festival days. Amount and color are adjustable
+- **LX Music source scripts work**: import them from a file or a link. The app ships and recommends none
+- **You decide what they may do**: every website and every permission is listed before installation, and you can turn off what you do not want to give. Mods run in a separate process that has no network or file access of its own, and they never see your sign-in details
+- **Unused mods cost nothing**: with no mod at work, that process does not exist
+
+To install one someone else wrote, open Settings → Mods, pick a file, paste a link, or drag the file in, look through the permissions, and click Install. The [user guide](./docs/user-guide_EN.md#mods) explains how to use mods and what differs from the phone; to write one, see the [developer docs](https://github.com/cwuom/NeriPlayer/blob/master/docs/mod/README_EN.md).
+
+### And also
+
+- **Heartbeat mode** keeps recommending songs after the current one, and you can block artists you do not like
+- **Downloads** go to a folder you choose, with tags, cover, and lyrics
+- **Sleep timer**: count down, or stop after this song or the whole queue
+- **Comments** from NetEase Cloud Music and Bilibili while you listen
+- **Bilibili parts and skip ranges**: queue a whole collection, and skip intros and endings automatically
+
+Every feature is described in detail in the [user guide](./docs/user-guide_EN.md).
+
+## Questions
+
+**Does it cost anything?**<br>
+No. The app is free, has no ads, and accepts no donations or sponsorship.
+
+**Can I play members-only songs?**<br>
+That depends on your own account. NeriPlayer provides no music itself and no way around payment, DRM, or regional limits.
+
+**Do I have to sign in?**<br>
+No. Music on your computer plays without an account. Without signing in, NetEase Cloud Music and Bilibili may limit search, playlists, and playback.
+
+**Are mods from other people safe?**<br>
+A mod never sees your sign-in details for NetEase Cloud Music, Bilibili, or YouTube Music, cannot read the files on your computer, and needs your consent for every permission. A mod with network access can still send away what you let it see, so install only those you trust and turn off permissions it does not need. [How to judge a mod](./docs/user-guide_EN.md#mods)
+
+**Where do my account and listening history go?**<br>
+By default they stay on your computer, and the app has no advertising, analytics, or crash-reporting SDK. With sync on, playlists and stats go only to your own GitHub repository or WebDAV target. See [privacy and data](./docs/user-guide_EN.md#privacy-and-data).
+
+**No window appears, or it stays blank or black?**<br>
+Usually the graphics driver is at fault, and the app switches to compatibility rendering by itself. If it still does not open, hold Shift while starting it on Windows, or run `neri-player-desktop --safe-mode` in a terminal on Linux. Other causes are covered for [Windows](./docs/user-guide_EN.md#windows-startup-and-graphics-compatibility) and [Linux](./docs/user-guide_EN.md#linux-startup-and-graphics-compatibility).
+
+**Who do I ask for help?**<br>
+Open an [issue](https://github.com/cwuom/NeriPlayer-Desktop/issues) with your system version, the build version from Settings → About, and what you did before the problem. [Attaching the logs](./docs/user-guide_EN.md#reporting-a-problem) speeds things up. Have a look at the [known issues](./docs/user-guide_EN.md#known-issues-and-limits) first.
 
 > [!IMPORTANT]
-> macOS builds are ad-hoc signed (not notarized). If Gatekeeper blocks the
-> first launch, right-click → Open in Finder, or run
-> `xattr -cr /Applications/NeriPlayer.app` and start again.
-> Windows installers are unsigned; a SmartScreen prompt is expected.
+> This project is for learning and research only. Do not use it for anything illegal, and only access, play, or save content you own, are authorized to use, or that the platform's rules allow.
+>
+> The project provides no media content, no keys, and no way around payment, DRM, or regional limits, and it offers no public cloud library, media proxy, or redistribution service.
 
-### b. Download a CI build
+## For developers
 
-Grab the latest successful artifacts from the `Artifacts` workflow on
-[GitHub Actions](https://github.com/cwuom/NeriPlayer-Desktop/actions)
-(`NeriPlayer-Windows-x64 / macOS-arm64 / macOS-x64 / Linux-x64`).
-
-### c. Build locally
-
-Prerequisites: **Node.js 20+**, **pnpm 9.15.9** (`corepack enable`),
-**Rust 1.95.0** (pinned by `rust-toolchain.toml`), plus platform deps:
-
-- **Windows**: Visual Studio C++ Build Tools, WebView2 runtime
-- **macOS**: Xcode Command Line Tools
-- **Linux** (Debian/Ubuntu example):
-  ```bash
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-    librsvg2-dev patchelf libasound2-dev
-  ```
-
-Build steps:
+Written with [Tauri 2](https://v2.tauri.app/start/prerequisites/), Vue 3, and Rust. With Git, Node.js 20, pnpm 9.15.9, rustup, and a C++17 compiler installed:
 
 ```bash
 git clone --recursive https://github.com/cwuom/NeriPlayer-Desktop.git
 cd NeriPlayer-Desktop
-pnpm install
-pnpm tauri dev      # development run (Vite :1420 + Rust shell)
-pnpm tauri build    # production bundle -> src-tauri/target/release/bundle/
+pnpm install --frozen-lockfile
+pnpm tauri dev
 ```
 
-The repo depends on a Git submodule (`vendor/applemusic-like-lyrics`);
-clone with `--recursive` or run
-`git submodule update --init --recursive`.
-
-After the first launch, sign in to platforms under Settings. Tapping the
-version number **7 times** unlocks developer mode and a `Debug` page in
-the sidebar.
-
----
-
-## Key Features
-
-- 🎧 **Multi-source playback**:
-  NetEase Cloud Music, QQ Music, Bilibili, YouTube Music, and local audio.
-- 🏠 **Home with recommendations and continue-listening**:
-  recent plays, NetEase daily/curated/high-quality playlists, hot and
-  radar songs, cross-platform playlist entries; with internationalization
-  mode on and YouTube signed in, YouTube Music home shelves come first.
-- 🔍 **Layered search**:
-  per-platform search in Explore (NetEase / Bilibili / YouTube Music)
-  plus Bilibili and YouTube discovery shelves; Now Playing metadata and
-  lyric completion use NetEase + QQ Music with LRCLIB as an external
-  source.
-- 🗂️ **Library browsing by category**:
-  Local / Favorites (playlists + followed artists) / Downloads / NetEase
-  (playlists + albums) / Bilibili favorite folders / YouTube Music
-  playlists — each tab has its own search box that survives switching.
-- 🧠 **Playback core**:
-  queue management, shuffle/repeat, generation-guarded playback requests,
-  failure recovery, and optional progress/mode restore.
-- 🌊 **Streaming**:
-  progressive buffering, adaptive Range fetching, fast fragmented seeks,
-  silent paused scrubbing, in-flight request dedup, and prefetch.
-- 🎚️ **Audio effects**:
-  playback speed, loudness gain, per-track loudness normalization, and a
-  5-band EQ (presets + manual).
-- ⬇️ **In-app downloads**:
-  multi-platform audio downloads with lyric / translated-lyric / cover
-  sidecars, filename templates, a custom download directory, progress
-  events, bulk cancel, corruption validation, and reveal-in-file-manager.
-- 🩷 **Local playlists and favorites**:
-  create/rename/delete/reorder, multi-select bulk actions, pointer drag
-  reordering, NetEase like/unlike, and favorites that open via their
-  source-platform routes.
-- 🧑‍🎤 **NetEase artists**:
-  artist detail with paged top songs and albums, plus an artists category
-  on the favorites tab.
-- 📊 **Playback stats**:
-  play counts, listening time, and daily buckets keyed by stable song
-  identity, with an overview view; stats participate in cloud sync.
-- 🕘 **Recent plays**:
-  a dedicated page; deletions sync across devices without resurrection.
-- ☁️ **GitHub / WebDAV sync**:
-  playlists, favorites, recent plays, and stats with three-way merging
-  and a data-saver format; playlist JSON and full-config import/export.
-- 🎧 **Listen Together**:
-  create or join rooms with real-time WebSocket sync, member-control
-  switch, auto-pause on member changes, repeat/shuffle sync, stream-link
-  sharing switch, and a custom server URL.
-- 🌈 **Personalization**:
-  theme color and dynamic color, smooth theme transitions, custom
-  background image (blur/opacity), UI display toggles, default start
-  page; UI languages: 简体中文, 繁體中文, English, 日本語.
-- ✨ **Now Playing effects and lyrics**:
-  WebGL fluid background (audio-reactive), cover-blur background, AMLL
-  word-synced lyrics, translations, lyric blur and font scale,
-  per-source + per-track lyric offsets.
-- 🪟 **Desktop integration**:
-  system media keys with SMTC / MPRIS sessions, single instance, and a
-  frameless custom title bar (native traffic lights on macOS).
-- ⌨️ **Keyboard shortcuts**: see
-  [Keyboard Shortcuts](#keyboard-shortcuts).
-- 🧾 **Friendly login**:
-  built-in WebView login windows capture cookies automatically
-  (including HttpOnly); manual cookie import and status checks included.
-- 🧯 **Storage management**:
-  grouped usage stats and cache cleanup that never touches your
-  downloads.
-- 🛠️ **Developer mode and diagnostics**:
-  connectivity probes, live logs, crash reports, and debug-report
-  export.
-
----
-
-## Platform Status
-
-- **NetEase Cloud Music**:
-  WebView login, search, daily/curated/high-quality playlists, user
-  playlists and starred albums, playlist/album detail, artist detail
-  (paged top songs/albums), like/unlike, multi-quality streaming, lyrics
-  (including word-synced YRC and translations), downloads.
-- **QQ Music**:
-  search, multi-quality streaming, lyric and metadata completion; no
-  account login yet, so capabilities are limited to guest APIs.
-- **Bilibili**:
-  WebView login, video search, created/subscribed favorite folders, DASH
-  audio streaming, cover proxying (Referer handling), downloads,
-  discovery shelves.
-- **YouTube Music**:
-  WebView login, home feed, playlist browsing and detail, search,
-  streaming, downloads, account profile refresh.
-- **Local audio**:
-  directory scanning and import, local playlists, local artist grouping
-  with detail pages.
-- **LRCLIB**:
-  external lyric source with duration-precise matching.
-
----
-
-## Relationship with the Android app
-
-The desktop app deliberately mirrors
-[NeriPlayer (Android)](https://github.com/cwuom/NeriPlayer):
-
-- **Sync interop**: ProtoBuf tags align one-to-one with Android's
-  `SyncDataModels.kt` `@ProtoNumber`s; the same GitHub repo / WebDAV
-  remote can be read and written alternately by both apps with identical
-  three-way merge semantics (including deletions and membership tokens).
-- **Listen Together interop**: both clients connect to the same
-  Cloudflare Workers server and can share a room.
-- **Interaction parity**: library categories, settings, the debug page,
-  and lyric behavior are ported with Android as the reference.
-- **Same version format**: `<git-short-hash>.<MMddHHmm>`.
-
-Mobile-only capabilities of the Android app (USB exclusive output,
-floating/status-bar lyrics, SAF directories, safe mode, etc.) are out of
-scope on desktop. The desktop app keeps catching up elsewhere — please
-file an issue when the two apps disagree.
-
----
-
-## Implementation Notes
-
-### Build and versioning
-
-- Frontend: Vue 3.5 + Pinia + Vue Router + vue-i18n + Vite 6 +
-  TypeScript 5.8
-- Backend: Rust 2021 (toolchain pinned to `1.95.0`) + Tauri 2
-- Package manager: pnpm `9.15.9` (pinned); CI uses Node 20
-- Version name: `<git-short-hash>.<MMddHHmm>` (Asia/Taipei), injected by
-  `src-tauri/build.rs` as `BUILD_UUID / BUILD_TIMESTAMP / BUILD_VERSION`
-  and surfaced via the `get_build_info` command
-- CI (GitHub Actions):
-  - `CI`: frontend `vue-tsc + vite build`; backend
-    `cargo check --locked` across Windows / macOS (arm64+x64) / Linux
-  - `Artifacts`: four-platform bundles on every push to main
-  - `Release`: pushing a `v*` tag builds and publishes a GitHub Release
-- Bundles: Windows MSI + NSIS; macOS DMG (Intel 10.15+ / arm64 11.0+,
-  ad-hoc signed); Linux deb + rpm + AppImage
-
-### Processes and IPC
-
-- The frontend never calls music platforms; every platform request goes
-  through a Rust `#[tauri::command]`. All commands are registered in a
-  single `generate_handler![...]` block in `src-tauri/src/main.rs`
-  (~140 commands across player / library / search / lyrics / settings /
-  auth / recommend / sync / download / listen_together / stats /
-  storage / debug).
-- The backend pushes state via events: `player:position`,
-  `player:audio-level`, `player:track-ended`, `download-progress`,
-  `playlists-changed`, `playback-stats-changed`, `lt:*`, `media:*`;
-  a background ticker thread polls the player for progress/ended.
-- `AppState` is the single managed state: player engine, play queue, a
-  rebuildable shared `reqwest` client (proxy-bypass toggle), a shared
-  cookie jar, per-platform auth, the Listen Together session, and the
-  download-task registry.
-
-### Audio engine
-
-- `cpal` output + `symphonia` decoding, `lofty` for tags; playback paths
-  cover local files, in-memory bytes, and network streams (progressive
-  buffering + adaptive Range).
-- Fades and crossfades are implemented in the engine; EQ, loudness
-  normalization, loudness gain, and speed run in the decode pipeline.
-- Playback requests carry a generation so stale requests can never
-  clobber newer ones; seek results are adopted by generation, too.
-- System media sessions go through `souvlaki` (SMTC on Windows, MPRIS on
-  Linux, Now Playing on macOS), with media-key actions relayed to the
-  frontend.
-
-### Platform APIs and request signing
-
-- One module per platform (`api/netease`, `api/qq`, `api/bilibili`,
-  `api/youtube`) plus `api/lrclib`, with signing isolated:
-  - `netease/crypto.rs` — WEAPI / EAPI / linuxapi AES + RSA
-  - `bilibili/wbi.rs` — WBI mixin-key signing
-  - `auth/youtube_hash.rs` — SAPISIDHASH header generation
-- Login opens the platform page in a built-in WebView window and polls
-  cookies (including HttpOnly), closing automatically once the session
-  cookie appears.
-
-### Cloud sync
-
-- Synced objects: local playlists, favorite playlists, recent plays
-  (with deletions), playback stats (with daily buckets and clear
-  markers), playlist-song deletions, and the sync log.
-- `merge.rs` performs a three-way merge against a base snapshot (never
-  last-write-wins); songs carry causal membership tokens so deletions
-  and restores don't cancel each other across devices.
-- Data-saver format is ProtoBuf + GZIP + Base64; JSON otherwise. Both
-  interoperate with Android.
-- The GitHub token and WebDAV password live in app-side encrypted
-  storage (below), never in plaintext config.
-
-### Credentials and local data
-
-- Release builds store credentials (cookies, GitHub token, WebDAV
-  password) in app-side encrypted files, matching the Android
-  EncryptedSharedPreferences threat model; legacy keychain entries are
-  migrated on first read.
-- Local data is JSON on disk, always written through an atomic-write
-  helper (temp file + rename) to survive crashes.
-- Logs are sanitized before hitting the file log (level and switch
-  configurable); crash reports are stored separately.
-
----
-
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| `Space` | Play / pause |
-| `Ctrl/Cmd + →` / `Ctrl/Cmd + ←` | Next / previous track |
-| `→` / `←` | Seek forward / back (`Shift` for a larger step) |
-| `↑` / `↓` | Volume up / down |
-| `M` | Mute |
-| `S` | Shuffle |
-| `R` | Repeat mode |
-| `Ctrl/Cmd + P` | Toggle Now Playing |
-| `Ctrl/Cmd + F` | Search |
-| `Esc` | Layered close (lyrics → Now Playing → panels) |
-
----
-
-## Cloud Sync (GitHub / WebDAV)
-
-NeriPlayer Desktop syncs local metadata to **your own GitHub repository**
-or a WebDAV remote file. Configure it under Settings → Backup & Sync.
-
-Synced objects:
-
-- Local playlists (including custom track names/artists/covers, matched
-  lyrics, and per-track lyric offsets)
-- Favorite playlists
-- Recent plays and their deletion records
-- Playback stats (including daily buckets)
-
-Details:
-
-- 🔒 **Local secure storage**: the GitHub token and WebDAV password are
-  kept in app-side encrypted storage.
-- 🧩 **Conflict handling**: three-way merging against a base snapshot for
-  playlists, favorites, history, deletions, and stats; songs carry causal
-  tokens so restored content is not re-deleted by stale records.
-- 🪶 **Data-saver mode**: ProtoBuf + GZIP `backup.bin`; JSON when off.
-- 🔄 **Cross-device interop**: the same remote can be read and written
-  alternately by the desktop and Android apps.
-- 🚫 **Sync boundary**: audio files, downloads, cookies, and playback
-  tokens are never uploaded.
-- 📦 **Remote format**: GitHub repos / WebDAV files are not end-to-end
-  encrypted backups; you are responsible for the remote.
-
-Usage (GitHub):
-
-1. Create a GitHub Personal Access Token with `repo` scope.
-2. Validate the token in-app, then create a default private repository or
-   attach an existing one.
-3. Sync manually, or let local changes trigger a sync.
-
-Playlist JSON import/export and full-config import/export (settings,
-authorization, and sync config — for personal migration only, do not
-share publicly) are also available.
-
----
-
-## Listen Together
-
-- Create or join rooms; playback, pause, progress, track changes, and
-  repeat/shuffle modes sync in real time over WebSocket. Member-control
-  switch, auto-pause on member changes, stream-link sharing switch, and a
-  custom server URL are supported.
-- The server is shared with the Android app and runs on
-  **Cloudflare Workers + Durable Objects**:
-  - In-repo source: the Android repo's
-    [np-submodule/NeriPlayer-LTW](https://github.com/cwuom/NeriPlayer/tree/master/np-submodule/NeriPlayer-LTW)
-  - Public deployment template:
-    [TheSmallHanCat/NeriPlayer-LTW](https://github.com/TheSmallHanCat/NeriPlayer-LTW)
-- Room codes are 6 readable characters; nicknames are 1-24 characters of
-  Chinese, letters, or digits (matching the server constraints).
-
----
-
-## Roadmap
-
-### Directions
-
-Adjusted by maintenance capacity, platform availability, and community
-feedback; no fixed schedule is promised.
-
-- [ ] QQ Music account login and library pages
-- [ ] System tray and OS-level global shortcuts
-- [ ] In-app auto-update channel
-- [ ] Resumable downloads with queue recovery
-- [ ] Continuous parity with new Android features
-
-### Recently landed
-
-- [x] NetEase artist detail page and a favorites artists category
-- [x] YouTube Music home shelves first in internationalization mode
-- [x] Layered ESC close, cursor-anchored menus, and menu polish
-- [x] Pointer drag reordering, multi-select toolbar, stable drop indicator
-- [x] Adaptive Range streaming, fast fragmented seeks, silent scrubbing
-- [x] Smooth theme-color transitions and settings animations
-- [x] Native unified-toolbar traffic lights on macOS
-- [x] Merge semantics aligned with Android; data-loss paths closed
-- [x] Atomic file persistence and corrupt-store protection
-- [x] Encrypted credential storage and log redaction
-- [x] Debug console aligned with the Android debug home
-- [x] Single-instance protection and Linux dependency fixes
-- [x] AMLL word-synced lyrics, YRC wiring, and lyric context menus
-- [x] Listen Together repeat/shuffle sync and session guards
-
----
-
-## Bug Report
-
-- Enable developer mode first (tap the **version number** 7 times in
-  Settings); a `Debug` page appears in the sidebar.
-- The Debug page shows live logs and crash reports and can export a
-  debug report; Settings → Logs enables persistent file logging.
-- File an [Issue](https://github.com/cwuom/NeriPlayer-Desktop/issues)
-  with your OS and version, the app version (copyable from Settings),
-  reproduction steps, and key logs.
-
----
-
-## Known Issues
-
-### Installation and signing
-
-- macOS builds are ad-hoc signed; see
-  [Getting Started](#getting-started) if Gatekeeper blocks the first
-  launch.
-- Windows installers are unsigned; SmartScreen prompts are expected.
-- Linux requires the WebKitGTK 4.1 runtime.
-
-### Network
-
-- Configure proxy rules carefully; a global proxy may cause some
-  third-party APIs to return abnormal data. A "bypass system proxy"
-  switch is available in Settings.
-
-### Capability boundaries
-
-- QQ Music has no account login yet; guest APIs limit its capabilities.
-- Downloads are not resumable yet; cancelling cleans up.
-- Android-only mobile capabilities (USB exclusive output,
-  floating/status-bar lyrics, SAF, safe mode) are out of scope.
-- GitHub / WebDAV sync is not end-to-end encrypted; full-config exports
-  contain authorization data — keep them private.
-
----
-
-## Privacy
-
-- No public cloud media service, no ad SDKs, no third-party analytics or
-  crash-reporting SDKs.
-- Playlists, favorites, recent plays, stats, downloads, settings, and
-  auth data stay on your machine by default.
-- If you enable GitHub / WebDAV sync, only metadata (playlists,
-  favorites, history, stats) is synced to a remote you choose and own.
-- Audio files, downloads, cookies, and playback tokens are never
-  uploaded to the developer.
-- For account safety, local playback history and stats are never written
-  back to third-party music platforms.
-- Full-config exports contain settings, authorization, and sync config —
-  suitable for personal migration, not for public sharing.
-- Third-party platforms handle their own access logs and risk control
-  under their own privacy policies.
-
----
-
-## Reference
-
-<table>
-<tr>
-  <td><a href="https://github.com/cwuom/NeriPlayer">NeriPlayer (Android)</a></td>
-  <td>✨ A native Android audio player that combines multi-source streaming, local control, rich lyrics, and self-hosted sync 🎵</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/amll-dev/applemusic-like-lyrics">applemusic-like-lyrics</a></td>
-  <td>An Apple Music style lyric player component, with React &amp; Vue support</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/chaunsin/netease-cloud-music">netease-cloud-music</a></td>
-  <td>✨ NetEase Cloud Music implementation in Golang 🎵</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/SocialSisterYi/bilibili-API-collect">bilibili-API-collect</a></td>
-  <td>Bilibili API collection and documentation</td>
-</tr>
-<tr>
-  <td><a href="https://lrclib.net">LRCLIB</a></td>
-  <td>An open lyrics database service</td>
-</tr>
-</table>
-
----
-
-## Update Cycle
-
-- Work in progress; releases ship manually per feature batch.
-- Playback, local data, and sync paths are maintained first.
-- Third-party capabilities may be affected by platform policy changes;
-  issues, PRs, and reproduction logs are welcome.
-
----
-
-## Support
-
-- Due to the nature of the project, donations are not accepted in any
-  form.
-- Support the project by filing issues, sending PRs, or sharing your
-  experience.
-
----
-
-## License
-
-NeriPlayer Desktop is released under the **MIT** license. See
-[LICENSE](./LICENSE) for the full terms.
-
-> The Android app is licensed under GPL-3.0; the two repositories are
-> licensed independently. The `vendor/applemusic-like-lyrics` submodule
-> follows its own license.
-
----
-
-# Contributing
-
-Please read [CONTRIBUTING_EN.md](./CONTRIBUTING_EN.md) and
-[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) before contributing.
-
-
-
+- **Build it and contribute**: [contribution guide](./CONTRIBUTING_EN.md), [implementation overview](./docs/implementation_EN.md)
+- **Write mods**: [developer docs](https://github.com/cwuom/NeriPlayer/blob/master/docs/mod/README_EN.md), the same as for the phone
+- **Host your own Listen Together server**: [deployment](./docs/user-guide_EN.md#listen-together-server)
+
+Next on the list are fuller QQ Music support, resumable downloads, and testing on more systems and desktop environments. Issues and pull requests are welcome; please follow the [code of conduct](./CODE_OF_CONDUCT.md).
+
+## Thanks and license
+
+- [NeriPlayer Android](https://github.com/cwuom/NeriPlayer): features, sync models, the Listen Together protocol, and the native DSP
+- [applemusic-like-lyrics](https://github.com/amll-dev/applemusic-like-lyrics): word-by-word lyrics and the fluid background
+- [netease-cloud-music](https://github.com/chaunsin/netease-cloud-music), [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect), and [ejs](https://github.com/yt-dlp/ejs): references for the platform APIs
+- [LRCLIB](https://lrclib.net): open lyrics service
+- [FFmpeg](https://ffmpeg.org/): additional audio formats
+- [ExecuTorch](https://github.com/pytorch/executorch): on-device inference for karaoke and word timing
+
+The project is released under [GPL-3.0-or-later](./LICENSE). You may use, change, and share it; modified versions you share must follow the same license.
+
+- Code released under MIT before 2026-10-07 keeps its [original notice](./LICENSES/MIT.txt)
+- `vendor/applemusic-like-lyrics` is distributed under AGPL-3.0, and the bundled minimal FFmpeg under LGPL-2.1-or-later; see the [FFmpeg notes](./src-tauri/crates/neri-playback/native/ffmpeg/README.md)
+- The ported native DSP follows its GPL-3.0 source; the alternative license of the Android USB code does not apply. See the [DSP notes](./src-tauri/crates/neri-playback/native/dsp/README.md)
+- Other third-party code is listed in [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) and keeps its own license
+
+<div align="center">
+
+<a href="https://www.star-history.com/?repos=cwuom%2FNeriPlayer-Desktop&type=timeline&legend=bottom-right">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=cwuom/NeriPlayer-Desktop&type=timeline&theme=dark&legend=bottom-right" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=cwuom/NeriPlayer-Desktop&type=timeline&legend=bottom-right" />
+    <img alt="Star history" width="720" src="https://api.star-history.com/chart?repos=cwuom/NeriPlayer-Desktop&type=timeline&legend=bottom-right" />
+  </picture>
+</a>
+
+</div>

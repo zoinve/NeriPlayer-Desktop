@@ -50,6 +50,11 @@ export function hasVisiblePlaybackSession(
   return hasPlaybackSession && !!trackId
 }
 
+/** 播放器 loadedPlaybackTrackKey 的写法：同一首歌出现在不同歌单里算不同条目 */
+export function loadedPlaybackTrackKey(track: { id: string; playlistKey?: string | null }): string {
+  return JSON.stringify([track.playlistKey ?? null, track.id])
+}
+
 export function playbackSessionTrackKey(
   hasPlaybackSession: boolean,
   playlistKey: string | null | undefined,
@@ -62,9 +67,11 @@ export function playbackSessionTrackKey(
 export function shouldResolvePlaybackSourceInParallel(
   _hadPlaybackSession: boolean,
   hasPrefetchedResolution: boolean,
+  hasCompleteCache = false,
 ): boolean {
-  // 缓存检查与 URL 解析并行，避免缓存未命中后才开始网络请求
-  return !hasPrefetchedResolution
+  // 缓存检查与 URL 解析并行，避免缓存未命中后才开始网络请求；
+  // 已有完整缓存时直接离线播放，不再发平台请求（对齐 Android）
+  return !hasPrefetchedResolution && !hasCompleteCache
 }
 
 export function initialPlaybackPrefetchWindow<T>(

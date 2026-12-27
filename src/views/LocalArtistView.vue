@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import { filterAndRank, trackSearchTokens } from '@/modules/search/textMatcher'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usePlayerStore, type TrackInfo } from '@/stores/player'
+import { useIncrementalList } from '@/composables/useIncrementalList'
+import { useTrackActivation } from '@/composables/useTrackActivation'
 import {
   groupLocalArtists,
   loadArtistSourceTracks,
   localArtistStableKey,
 } from '@/modules/library/localArtists'
+import { recordPlaylistOpen } from '@/modules/library/playlistUsage'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
+import TrackContextMenu from '@/components/TrackContextMenu.vue'
 import { createLogger } from '@/utils/logger'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
 
@@ -17,10 +22,15 @@ const log = createLogger('local-artist-view')
 const route = useRoute()
 const router = useRouter()
 const player = usePlayerStore()
+const { onTrackClick, onTrackDoubleClick } = useTrackActivation()
 const { t } = useI18n()
 
 const loading = ref(true)
 const tracks = ref<TrackInfo[]>([])
+const searchQuery = ref('')
+const trackMenuRef = ref<InstanceType<typeof TrackContextMenu> | null>(null)
+const filteredTracks = computed(() => filterAndRank(searchQuery.value, tracks.value, trackSearchTokens))
+const { visibleItems: visibleTracks, onScroll } = useIncrementalList(() => filteredTracks.value)
 
 const artistName = computed(() => String(route.params.name ?? ''))
 const totalDurationMs = computed(() =>
@@ -38,13 +48,21 @@ function formatTotal(ms: number): string {
 
 async function load() {
   loading.value = true
+  // 离场动画期间旧页面还活着，route 已指向别处：打开时就取好歌手名，加载完不会找错、记错
+  const name = artistName.value
   try {
     const all = await loadArtistSourceTracks()
-    const wanted = localArtistStableKey(artistName.value)
+    const wanted = localArtistStableKey(name)
     const artist = groupLocalArtists(all, t('library.local_artist_unknown')).find(
       (entry) => entry.key === wanted,
     )
     tracks.value = artist?.tracks ?? []
+    recordPlaylistOpen({
+      source: 'localArtist',
+      name: artist?.name || name,
+      coverUrl: tracks.value.find(track => track.coverUrl)?.coverUrl,
+      trackCount: tracks.value.length,
+    })
   } catch (e) {
     log.error('load local artist failed:', e)
     tracks.value = []
@@ -61,20 +79,40 @@ function shufflePlay() {
   if (tracks.value.length) player.shufflePlay(tracks.value)
 }
 
-function playTrack(index: number) {
-  player.playAll(tracks.value, tracks.value[index]?.id)
+function playTrack(track: TrackInfo) {
+  // 搜索只用来定位歌曲：点击后仍按完整列表排队，从这首开始播放，不把队列缩成搜索结果
+  player.playAll(tracks.value, track.id)
 }
 
 onMounted(load)
 </script>
 
 <template>
-  <div class="detail-view">
-    <div class="detail-header">
+  <div class="detail-view" @scroll.passive="onScroll">
+    <div class="detail-header" data-tauri-drag-region>
       <button class="back-btn" @click="router.back()">
         <span class="material-symbols-rounded">arrow_back</span>
       </button>
       <div class="header-title">{{ artistName }}</div>
+      <div v-if="!loading && tracks.length > 0" class="header-search">
+        <span class="material-symbols-rounded search-icon" aria-hidden="true">search</span>
+        <input
+          v-model="searchQuery"
+          class="search-input"
+          :placeholder="t('player.search_tracks')"
+          :aria-label="t('player.search_tracks')"
+          @keydown.esc="searchQuery = ''"
+        />
+        <button
+          v-if="searchQuery"
+          class="search-clear"
+          :aria-label="t('common.clear')"
+          :title="t('common.clear')"
+          @click="searchQuery = ''"
+        >
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
     </div>
 
     <div v-if="loading" class="empty-state">
@@ -106,13 +144,21 @@ onMounted(load)
         </button>
       </div>
 
-      <div class="track-list">
+      <div v-if="filteredTracks.length === 0" class="empty-state">
+        <span class="material-symbols-rounded" aria-hidden="true">search_off</span>
+        <p>{{ t('player.no_results') }}</p>
+      </div>
+      <div v-else class="track-list">
         <div
-          v-for="(track, index) in tracks"
+          v-for="(track, index) in visibleTracks"
           :key="track.id"
           class="track-item"
           :class="{ active: player.currentTrack?.id === track.id }"
-          @click="playTrack(index)"
+          @click="onTrackClick($event, () => playTrack(track))"
+          @dblclick="onTrackDoubleClick($event, () => playTrack(track))"
+          @contextmenu="trackMenuRef?.open($event, track)"
+          @pointerenter="player.prefetchIntent(track)"
+          @focusin="player.prefetchIntent(track)"
         >
           <div class="track-index">
             <div
@@ -124,7 +170,9 @@ onMounted(load)
             <span v-else class="index-num">{{ index + 1 }}</span>
           </div>
           <div class="track-cover">
-            <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy" />
+            <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy">
+              <span class="material-symbols-rounded filled">music_note</span>
+            </BilibiliCoverImage>
             <span v-else class="material-symbols-rounded filled">music_note</span>
           </div>
           <div class="track-info">
@@ -135,6 +183,7 @@ onMounted(load)
         </div>
       </div>
     </template>
+    <TrackContextMenu ref="trackMenuRef" @play="playTrack" />
   </div>
 </template>
 
@@ -142,6 +191,8 @@ onMounted(load)
 @use '@/styles/detail-view.scss' as *;
 
 .header-title {
+  flex: 1;
+  min-width: 0;
   font-size: 18px;
   font-weight: 600;
   overflow: hidden;
@@ -149,11 +200,39 @@ onMounted(load)
   white-space: nowrap;
 }
 
+.header-search {
+  flex: 0 1 320px;
+  min-width: 0;
+
+  &:focus-within { outline: 2px solid var(--md-primary); }
+}
+
+.search-input { min-width: 0; }
+
+.search-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  color: var(--md-on-surface-variant);
+
+  &:hover { background: var(--md-surface-container-high); }
+  .material-symbols-rounded { font-size: 18px; }
+}
+
+@media (max-width: 600px) {
+  .detail-header { flex-wrap: wrap; }
+  .header-search { flex-basis: 100%; max-width: none; }
+}
+
 .artist-summary {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   color: var(--md-on-surface-variant);
   margin-bottom: 16px;
 
@@ -174,7 +253,7 @@ onMounted(load)
   height: 40px;
   padding: 0 20px;
   border-radius: var(--radius-full);
-  font-size: 14px;
+  font-size: var(--fs-14);
   font-weight: 500;
   transition:
     background var(--duration-short) var(--easing-standard, ease),
@@ -207,7 +286,7 @@ onMounted(load)
   color: var(--md-on-surface-variant);
 
   .material-symbols-rounded { font-size: 44px; opacity: 0.4; }
-  p { font-size: 14px; opacity: 0.7; }
+  p { font-size: var(--fs-14); opacity: 0.7; }
 }
 
 .spinning { animation: artist-spin 1s linear infinite; }

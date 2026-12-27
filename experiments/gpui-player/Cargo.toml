@@ -1,0 +1,57 @@
+[package]
+name = "neri-gpui-probe"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+regex = "1"
+unicode-normalization = "0.1"
+futures-util = "0.3"
+neri-lanltw = { path = "../../src-tauri/crates/neri-lanltw" }
+sha2 = "0.10"
+resvg = { version = "0.49", default-features = false }
+chrono = { version = "0.4", features = ["serde"] }
+neri-listentogether = { path = "../../src-tauri/crates/neri-listentogether" }
+uuid = { version = "1", features = ["v4"] }
+rusqlite = "0.40"
+async-channel = "2"
+raw-window-handle = "0.6"
+neri-model = { path = "../../src-tauri/crates/neri-model" }
+neri-neural = { path = "../../src-tauri/crates/neri-neural" }
+neri-common = { path = "../../src-tauri/crates/neri-common" }
+neri-mod = { path = "../../src-tauri/crates/neri-mod" }
+neri-platform = { path = "../../src-tauri/crates/neri-platform" }
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "8.2"
+dirs = "6"
+tempfile = "3"
+neri-library = { path = "../../src-tauri/crates/neri-library" }
+neri-playback = { path = "../../src-tauri/crates/neri-playback" }
+reqwest = "0.12"
+tokio = { version = "1", features = ["rt-multi-thread","macros"] }
+gpui_renderer_wgpu = "=0.3.0"
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+swash = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "=0.13.13", default-features = false, features = ["async-io","global_shortcuts","settings"] }
+ksni = "=0.3.5"
+tokio = { version = "1", features = ["macros"] }
+
+# Keep real-time audio processing fast enough for the Windows device callback
+# even when the UI is built in debug mode.
+[profile.dev.package.neri-playback]
+opt-level = 2
+
+[profile.release]
+opt-level = 2
+codegen-units = 32
+strip = true

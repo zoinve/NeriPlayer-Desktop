@@ -1,622 +1,340 @@
-[English](./README_EN.md) | [中文](./README.md)
-
-<h1 align="center">NeriPlayer Desktop</h1>
-
 <div align="center">
 
-<h3>✨ 把多源在线播放、本地管理、歌词体验和自建同步带到 Windows / macOS / Linux 🎵</h3>
+[English](./README_EN.md) | 中文
+
+<img src="docs/images/readme/readme-banner.svg" width="100%" alt="NeriPlayer 桌面版" />
+
+<h1>NeriPlayer Desktop · 音理音理！</h1>
+
+<h3>各处的歌，放进一个播放器，电脑上也一样</h3>
 
 <p>
-  <a href="https://github.com/cwuom/NeriPlayer-Desktop/releases">
-    <img alt="Downloads" src="https://img.shields.io/github/downloads/cwuom/NeriPlayer-Desktop/total?style=social" />
-  </a>
-  <a href="https://github.com/cwuom/NeriPlayer-Desktop/releases">
-    <img alt="Release" src="https://img.shields.io/github/v/release/cwuom/NeriPlayer-Desktop?include_prereleases&label=Release" />
-  </a>
-  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-desktop-4C8BF5" />
-  <a href="https://github.com/cwuom/NeriPlayer-Desktop/actions/workflows/build.yml">
-    <img alt="CI" src="https://github.com/cwuom/NeriPlayer-Desktop/actions/workflows/build.yml/badge.svg" />
-  </a>
-  <a href="./LICENSE">
-    <img alt="License" src="https://img.shields.io/badge/License-MIT-green" />
-  </a>
-  <a href="https://t.me/ouom_pub">
-    <img alt="Telegram" src="https://img.shields.io/badge/Telegram-@ouom__pub-blue" />
-  </a>
+项目名称与图标的灵感来自《星空鉄道とシロの旅》中的角色「风又音理」。
+</p>
+
+<p><strong>GPUI 原生版 · Windows x64 · Linux x64 / ARM64</strong></p>
+
+<p><strong>本项目及维护者不接受任何形式的赞助、捐赠或商业资助。</strong></p>
+
+<p>
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/releases/latest"><img width="150" alt="下载电脑版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E7%94%B5%E8%84%91%E7%89%88-4F5B92?style=for-the-badge" /></a>
+  &nbsp;
+  <a href="https://github.com/cwuom/NeriPlayer/releases/latest"><img width="120" alt="下载安卓版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E5%AE%89%E5%8D%93%E7%89%88-6B7280?style=for-the-badge" /></a>
+  &nbsp;
+  <a href="https://neri.kano.kim"><img width="120" alt="去官网看看" src="https://img.shields.io/badge/%E5%8E%BB%E5%AE%98%E7%BD%91%E7%9C%8B%E7%9C%8B-6B7280?style=for-the-badge" /></a>
 </p>
 
 <p>
-  <img src="app-icon.png" width="200" alt="NeriPlayer Desktop logo" />
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/releases/latest"><img alt="最新稳定版" src="https://img.shields.io/github/v/release/zoinve/NeriPlayer-Desktop?label=%E7%A8%B3%E5%AE%9A%E7%89%88" /></a>
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/releases"><img alt="下载次数" src="https://img.shields.io/github/downloads/zoinve/NeriPlayer-Desktop/total?label=%E4%B8%8B%E8%BD%BD" /></a>
+  <a href="https://github.com/zoinve/NeriPlayer-Desktop/actions/workflows/build.yml"><img alt="构建状态" src="https://github.com/zoinve/NeriPlayer-Desktop/actions/workflows/build.yml/badge.svg" /></a>
+  <a href="https://t.me/ouom_pub"><img alt="Telegram 频道" src="https://img.shields.io/badge/Telegram-@ouom__pub-26A5E4?logo=telegram&logoColor=white" /></a>
 </p>
 
-<p>
-本项目的名称及图标灵感来源于《星空鉄道とシロの旅》中的角色「风又音理」。
-</p>
+<p><img src="docs/images/readme/hero-zh.webp" width="100%" alt="两个窗口：后面是浅色的首页，有私人漫游、每日推荐和推荐的歌；前面是播放页，左边封面，右边大字歌词逐字点亮" /></p>
 
-<p>
-NeriPlayer Desktop 是
-<a href="https://github.com/cwuom/NeriPlayer">NeriPlayer (Android)</a>
-的桌面移植，基于 <strong>Tauri 2 + Vue 3 + Rust</strong> 构建，
-与 Android 端共享同一套云同步协议与一起听协议，
-围绕「多源探索、在线播放、本地可控、数据自持」持续打磨。
-</p>
+<br>
 
-🚧 <strong>开发中 / Work in progress</strong>
+<table>
+<tr>
+<td width="46%"><a href="#歌词大字逐字点亮翻译跟在下面"><img src="docs/images/readme/highlight-lyrics-zh.svg" width="100%" alt="歌词动图：封面旁边，一行歌词一个字一个字亮起来，下面是翻译" /></a></td>
+<td width="54%">
+<h3>逐字歌词</h3>
+<p>唱到哪个字，哪个字就亮起来。翻译、音译跟在下面，点哪一句就从哪一句开始放。</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#桌面歌词做别的事也看得到"><img src="docs/images/readme/highlight-desktop-lyrics-zh.svg" width="100%" alt="歌词浮在两个别的窗口上面，逐字变色" /></a></td>
+<td width="54%">
+<h3>桌面歌词</h3>
+<p>写文档、看网页的时候，歌词浮在最上面。锁定后鼠标直接穿过去，不挡操作。</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#打开就有得听"><img src="docs/images/readme/highlight-roaming-zh.webp" width="100%" alt="首页的私人漫游卡片，可以按场景、情绪、曲风、语种选" /></a></td>
+<td width="54%">
+<h3>私人漫游</h3>
+<p>不想选歌，就挑个心情或场景，一直放下去。旁边还有每天更新的每日推荐。</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#声音调成你喜欢的样子"><img src="docs/images/readme/highlight-sound.svg" width="100%" alt="一条十段均衡器曲线轻轻起伏" /></a></td>
+<td width="54%">
+<h3>音效和独占输出</h3>
+<p>29 个预设、10 段均衡器，能导入 AutoEQ 耳机校正。Windows 上还能独占声卡，按歌曲原本的采样率输出。</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#和朋友一起听一个人切歌大家一起换"><img src="docs/images/readme/highlight-together.svg" width="100%" alt="一台电脑和一部手机连着同一片云，封面同时从一首歌换成另一首" /></a></td>
+<td width="54%">
+<h3>和朋友一起听</h3>
+<p>电脑和手机进同一个房间，一个人切歌，大家一起换。同一个 Wi-Fi 下还能几台设备一起出声。</p>
+</td>
+</tr>
+<tr>
+<td width="46%"><a href="#同步换一台设备歌单还是那份"><img src="docs/images/readme/highlight-sync.svg" width="100%" alt="红心从电脑飞进自己的文件夹，再飞到手机上" /></a></td>
+<td width="54%">
+<h3>多设备同步</h3>
+<p>歌单、收藏和听歌统计，电脑和手机上是同一份，存在你自己的 GitHub 或网盘里。</p>
+</td>
+</tr>
+</table>
+
+<p><a href="#下载安装">怎么安装</a> &nbsp;·&nbsp; <a href="#各处的歌排在一起听">多个来源一个队列</a> &nbsp;·&nbsp; <a href="#电脑里的歌选个文件夹就整理好了">整理本地曲库</a> &nbsp;·&nbsp; <a href="#不用切回播放器">托盘和快捷键</a> &nbsp;·&nbsp; <a href="#常见问题">常见问题</a></p>
 
 </div>
 
-> [!CAUTION]
-> **项目与文档状态声明（请先阅读）**
->
-> - 桌面端仍处于早期开发阶段，本文档中的相当一部分内容目前**仅为占位描述**：
->   对应功能可能尚未实现、仅部分实现，或与描述存在偏差。
-> - 部分实现尚不完善，极端情况下**可能导致数据损坏或丢失**。
->   请勿把本应用当作唯一数据副本，重要歌单与配置请先导出备份。
-> - 维护者精力有限，本仓库未来**可能进入无人维护状态**。
->   桌面端的理想是依靠社区共同推进——欢迎认领 Issue、提交 PR，
->   或在维护停滞时进行 fork 延续。
-> - 文档与实际行为不一致时，请以源码为准，并欢迎顺手修正文档。
+## 下载安装
 
----
+[下载原生版 0.1.0](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.0)。这个版本使用 GPUI 界面和 Rust 播放引擎，在 **Assets** 中按系统选择一个文件：
 
-> [!WARNING]
-> 本项目仅供学习与研究使用，请勿将其用于任何非法用途。
->
-> 本项目及维护者不接受任何形式的赞助、捐赠或商业资助。
-
----
-
-> [!NOTE]
-> NeriPlayer Desktop 不提供公共云端曲库或媒体分发服务。
-> 在线音频能力依赖用户在第三方平台上的账号授权，
-> 会员或受限内容仍需遵循原平台规则。
-
----
-
-## 快速定位 / Start here
-
-如果你只是想体验应用，请看 [快速体验](#快速体验--getting-started)。
-如果你想了解项目能力，请看 [项目亮点](#项目亮点--why-it-stands-out)
-和 [核心特性](#核心特性--key-features)。
-如果你准备贡献代码，请直接阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)。
-如果你关心桌面端和 Android 端的关系，请看
-[与 Android 端的关系](#与-android-端的关系--relationship-with-the-android-app)。
-
-```text
-NeriPlayer Desktop
-├── 多源在线播放：网易云 / QQ 音乐 / Bilibili / YouTube Music + 本地文件
-├── 本地优先数据：歌单、收藏、最近播放、播放统计、下载、设置
-├── 可选自有同步：GitHub / WebDAV 元数据同步（与 Android 端互通）
-├── 丰富播放体验：Rust 音频引擎、AMLL 逐字歌词、流体着色器背景、系统媒体键
-└── 一起听：与 Android 端同协议的实时同步房间
-```
-
----
-
-## 项目简介 / About
-
-NeriPlayer Desktop 是一个 **Tauri 2** 桌面应用：**Vue 3** 前端与 **Rust**
-后端两个进程通过 IPC 桥通信。Rust 侧独占音频播放、全部平台网络请求、
-请求签名/加密、文件系统与云同步；前端从不直接访问音乐平台。
-
-当前定位：
-
-- **账号即能力**：通过第三方平台授权启用搜索、播放、歌单和收藏夹访问。
-  登录使用内置 WebView 窗口自动捕获 Cookie（含 HttpOnly），也支持手动导入。
-- **本地优先**：歌单、收藏、最近播放、播放统计、下载文件、设置与授权信息
-  默认保存在本机。
-- **可选同步**：可将歌单、收藏、最近播放和播放统计同步到用户自己的
-  GitHub 仓库或 WebDAV 远端文件，数据格式与 Android 端完全互通。
-- **尊重隐私与账号安全**：同步策略刻意保持去中心化，数据写入用户自己
-  控制的远端；不向第三方音乐平台回传本地播放历史与统计，
-  避免触发平台风控。
-- **对齐 Android 端**：功能集、交互习惯、同步数据模型、一起听协议
-  与版本号格式都以 Android 端为基准持续对齐。
-
----
-
-## 项目亮点 / Why it stands out
-
-- **Rust 自研播放引擎，不是包一层系统播放器**：
-  `PlayerEngine` 基于 **cpal** 输出 + **symphonia** 解码
-  （MP3 / AAC / FLAC / OGG Vorbis / WAV / PCM / ADPCM / MP4 容器），
-  支持本地文件、内存字节与网络流三种播放路径；网络流使用渐进式缓冲
-  （growing buffer）与自适应 Range 拉流，弱网下仍可持续播放，
-  分片音频支持快速 seek 与暂停时静默拖动。
-- **听感可细调**：暂停/恢复淡入淡出、切歌交叉淡入淡出（时长可调）、
-  倍速、响度增益、按歌曲实时响度均衡，以及 5 频段均衡器
-  （60 / 230 / 910 / 3600 / 14000 Hz，预设 + 手动，±15 dB）。
-- **仿 Apple Music 的歌词体验**：
-  歌词渲染基于 [applemusic-like-lyrics](https://github.com/amll-dev/applemusic-like-lyrics)
-  （以子模块内嵌），支持逐字/逐词高亮、翻译歌词、歌词模糊、字号调节、
-  全局逐源偏移与单曲偏移；网易云 YRC 逐字歌词端到端接入。
-- **歌词补全不是单一来源**：
-  按 QQ 音乐 → 网易云 → LRCLIB 逐级匹配，优先使用平台曲目 ID，
-  无 ID 时按曲名、歌手和时长搜索匹配，时长误差参与打分。
-- **GLSL 流体动态背景**：
-  播放页由 WebGL `HyperBackground` 着色器逐帧渲染流体背景，
-  基于封面取色并接入实时音频电平做音频响应；
-  也支持封面模糊背景与自定义背景图（模糊度/透明度可调）。
-- **跨端同步是字段级互通，不是"都能连 WebDAV"**：
-  Rust 侧的 ProtoBuf 模型字段号与 Android 端 `SyncDataModels.kt` 的
-  `@ProtoNumber` 逐一对齐，三路合并对照基准快照裁决冲突，
-  省流格式为 ProtoBuf + GZIP + Base64；同一份远端数据可被两端交替读写。
-- **一起听与 Android 端同协议**：
-  桌面客户端连接同一套 Cloudflare Workers 服务端，
-  支持房间、角色权限、队列同步、循环/随机模式同步、
-  成员控制请求与直链共享开关。
-- **桌面化不是"网页装壳"**：
-  无边框自绘标题栏（macOS 使用原生 unified toolbar 居中红绿灯）、
-  全键盘快捷键、指针拖拽排序、多选工具栏、右键上下文菜单、
-  系统媒体键与 SMTC / MPRIS 媒体会话集成、单实例保护。
-- **凭据安全按桌面威胁模型设计**：
-  Release 构建使用应用侧加密文件存储平台 Cookie、GitHub Token 与
-  WebDAV 密码（对标 Android 的 EncryptedSharedPreferences），
-  避免未签名应用反复触发系统钥匙串弹窗；日志经过脱敏处理。
-- **诊断闭环**：
-  Debug 页内置平台连通性探针、实时日志查看器（可暂停）、
-  崩溃报告管理与调试报告导出；文件日志与日志级别可在设置中开启。
-
----
-
-## 快速体验 / Getting Started
-
-### a. 下载 Release 版本（推荐）
-
-1. 前往 [GitHub Releases](https://github.com/cwuom/NeriPlayer-Desktop/releases)
-2. 如何选择安装包？
-
-| 平台 | 产物 | 说明 |
+| 系统 | 文件 | 安装或启动 |
 | --- | --- | --- |
-| Windows | `.msi` / `.exe` (NSIS) | x64，需要 WebView2 运行时（Win10/11 通常已内置） |
-| macOS (Apple Silicon) | `*-adhoc.dmg` (arm64) | macOS 11.0+ |
-| macOS (Intel) | `*-adhoc.dmg` (x64) | macOS 10.15+ |
-| Linux | `.deb` / `.rpm` / `.AppImage.tar.gz` | x64，依赖 WebKitGTK 4.1 |
+| Windows 10/11 x64 | `NeriPlayer-Native-0.1.0-win-x64.zip` | 完整解压后运行 `NeriPlayer.exe` |
+| Linux x86_64 | `neriplayer-native_0.1.0_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.0_amd64.deb` |
+| Linux AArch64 | `neriplayer-native_0.1.0_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.0_arm64.deb` |
+
+Linux 需要 glibc 2.39 或更新版本、Wayland 和 Vulkan。下载后可对照 `SHA256SUMS` 校验文件。原生版单独保存设置和队列，首次打开请登录账号或添加本地音乐目录。[查看构建与测试说明](experiments/gpui-player/README.md)。
+
+### 上游 Vue/Tauri 桌面版
+
+以下安装方式、截图和功能介绍对应上游版本。原生版的功能覆盖情况见[迁移清单](experiments/gpui-player/MIGRATION.md)。
+
+1. 打开[最新稳定版](https://github.com/cwuom/NeriPlayer-Desktop/releases/latest)页面，在下方的 **Assets** 里按下面的表找到适合你的文件，点一下下载。
+2. 打开下载好的文件，按提示安装。
+3. 启动后可以先添加电脑里的音乐文件夹，也可以在「设置 → 账号」里登录常用的平台。
+
+| 你的电脑 | 下载文件名带这个的 | 大小 |
+| :--- | :--- | :--- |
+| Windows 10、11（64 位） | `x64-setup.exe` | 约 45 MB |
+| Mac，M 系列芯片（macOS 11 及以上） | `aarch64-adhoc.dmg` | 约 55 MB |
+| Mac，Intel 芯片（macOS 10.15 及以上） | `x64-adhoc.dmg` | 约 57 MB |
+| Debian、Ubuntu 等 | `.deb` | 约 56 MB |
+| Fedora、openSUSE 等 | `.rpm` | 约 56 MB |
+| 其他 Linux 发行版 | `.AppImage.tar.gz`，解压后运行 | 约 133 MB |
+
+**系统拦着不让开？** 安装包没有付费签名，第一次打开要手动放行：
+
+- **Windows**：点「更多信息 → 仍要运行」
+- **macOS**：把应用拖进「应用程序」，打开一次，再到「系统设置 → 隐私与安全性」点「仍要打开」
+
+以后更新不用再来这里，在应用里打开「设置 → 关于」检查更新就行（用 deb、rpm 装的除外）。各平台的详细要求和打不开时的处理办法，都在[使用手册](./docs/user-guide.md#安装与更新)里。
+
+> [!CAUTION]
+> **Linux 光敏性癫痫提示**：播放页的动态背景在 Linux 上切换背景或页面时会**闪烁**，目前没有设置能消除，所以默认关闭。如果你或身边的人患有光敏性癫痫，或对闪烁敏感，请**不要**在「设置 → 播放页 → 动态背景」里打开它，可以改用「封面模糊背景」。Windows 和 macOS 版不受影响。
+
+**手机上也能用。** 安卓版请到 [NeriPlayer](https://github.com/cwuom/NeriPlayer) 下载。
+
+## 第一次用，从这里开始
+
+| 你想做什么 | 怎么做 |
+| :--- | :--- |
+| 听电脑里已有的歌 | 打开「音乐库 → 本地 → 本地文件」，添加音乐文件夹。不用登录 |
+| 听网易云音乐、哔哩哔哩 | 在「设置 → 账号」里登录，自己的歌单和收藏会出现在「音乐库」，想听别的就去「探索」搜 |
+| 听 YouTube Music | 在「设置 → 首页与内容」打开「YouTube 国际化」。网络要能连上 YouTube |
+| 听自己服务器上的歌 | 在「设置 → 账号」里添加 Navidrome 或其他兼容 OpenSubsonic 的服务器，再打开「音乐库 → 音乐服务器」 |
+| 把别处的歌单搬过来 | 到「音乐库 → 本地 → 歌单」，点「导入 M3U」 |
+| 和手机用同一份歌单 | 两边都在「备份 & 同步」里连上同一个 GitHub 仓库或 WebDAV |
+| 关掉窗口继续听 | 默认就是这样：窗口收进托盘，音乐接着放 |
+
+## 用起来是什么样
+
+### 各处的歌，排在一起听
+
+想听的歌常常散在好几个应用里。在 NeriPlayer 里，上一首来自网易云音乐，下一首来自哔哩哔哩，再下一首是硬盘里的无损文件，都可以排进同一个队列连着放。收藏、歌词、音效和播放页也只有一套。
+
+<img src="docs/images/readme/sources-zh.svg" width="100%" alt="示意图：网易云音乐、哔哩哔哩、YouTube Music 和电脑里的文件，四个来源的歌连到同一个播放队列" />
+
+- **找歌**：在「探索」里选平台搜索，别人发来的分享链接直接粘贴进去也能打开
+- **排队**：点「下一首播放」就能插队，队列里的歌拖一下就换位置
+- **混着收藏**：自己建的歌单里，平台上的歌和本地的歌可以放在一起
+- **自己的服务器也行**：接上 Navidrome，就能按专辑、歌曲、歌手翻看，播放和下载用的都是原文件
+- **放不了有办法**：网易云音乐的歌放不完整时，可以先找电脑里的同一首，再去哔哩哔哩找，这两项都能在设置里开关
+
+### 打开就有得听
+
+首页最上面是「私人漫游」和「每日推荐」。漫游选个心情、场景、曲风或语种，就会一直放下去；每日推荐点哪张封面，就从哪首开始。登录网易云音乐后，这两张卡片才会出现。
+
+- **接着听**：「继续播放」里是最近打开过的歌单，不分平台
+- **首页自己排**：右上角可以调整栏目，拖动换位置，不想看的藏起来
+- **歌单一直在手边**：自己建的歌单都列在左边，侧栏可以拖宽，也可以收成一列图标
+
+### 歌词：大字逐字点亮，翻译跟在下面
+
+点一下底部的封面，就打开播放页。一边是封面，一边是大字歌词，唱到哪个字，哪个字就亮起来，前后几句自动变淡，背景跟着封面的颜色慢慢流动。
+
+<img src="docs/images/readme/player-zh.webp" width="100%" alt="播放页：左边是封面和播放按钮，右边歌词正唱到“原文与译文一同亮起”，字从左到右点亮，下面一行是英文翻译" />
+
+- **歌词自动找**：从网易云音乐、QQ 音乐、酷狗、LRCLIB 和 AMLL 里选。选错了可以手动换，也能自己改
+- **只有整句时间的歌词也能逐字亮**：打开自动对齐，电脑会听一遍歌，对出每个字的时间
+- **点哪一句，就从哪一句开始放**
+- **做成海报**：右键歌词选几句，生成一张带封面的图，保存或者直接复制
+- **对不上就挪一下**：每个来源、每首歌都能单独调时间
+
+### 桌面歌词：做别的事也看得到
+
+打开后，歌词会浮在其他窗口上面，字体、颜色、描边、位置都能自己调。锁定以后鼠标会穿过去，不挡你点后面的东西。
+
+<img src="docs/images/readme/desktop-lyrics-zh.svg" width="100%" alt="动态示意图：两个文档窗口上面浮着一行逐字变色的歌词，任务栏上有媒体键和托盘图标" />
+
+Mac 上还可以把歌词放进菜单栏。
+
+### 不用切回播放器
+
+- **媒体键**：键盘上的播放、上一首、下一首直接能用，系统的媒体面板里也看得到封面和进度
+- **托盘**：关掉窗口后音乐接着放，点托盘图标就能切歌、调音量
+- **快捷键**：空格暂停，方向键快进。打开全局快捷键后，在别的软件里也能控制。[完整列表](./docs/user-guide.md#默认快捷键)
+- **省内存**：打开「轻量模式」后，窗口收进托盘就释放界面占用的内存，音乐不受影响
+
+### 电脑里的歌，选个文件夹就整理好了
+
+不用登录，也不用联网。添加几个音乐文件夹，歌就会按歌手分好，能搜索、排序，也能加进歌单。
+
+<img src="docs/images/readme/library-zh.webp" width="100%" alt="左边是音乐库，按歌手显示圆形封面；右边是播放统计，有累计时长、最常播放和音乐情绪" />
+
+- **放进新歌会自己出现**：新加的、改过的、删掉的文件都会自动更新
+- **信息不对就改**：歌名、歌手、专辑都能自己编辑
+- **不动你的文件**：从音乐库里移除文件夹，硬盘上的文件还在
+- **听了什么都记着**：播放统计里能看到最常听谁、听了多久、偏爱哪种情绪
+
+### 声音调成你喜欢的样子
+
+从预设里挑一个，点开就能听到变化；也可以自己拖均衡器，或者粘贴 AutoEQ 的耳机校正。耳机和音箱还能各记一套音效，换过去就自动用上。
+
+<img src="docs/images/readme/sound-zh.webp" width="100%" alt="音效与倍速设置页：原声、流行、人声增强、低音增强、温暖、现场、夜间、高保真耳机等预设卡片" />
+
+- **播放不经过浏览器**：声音由原生代码解码和输出，界面再忙也不影响出声
+- **卡拉 OK**：把人声和伴奏实时分开，各自调音量，哪首歌都能拿来唱。模型在你的电脑上运行，第一次用要先下载，约 104 MB
+- **独占输出**：Windows 上可以绕开系统混音，按歌曲原本的采样率播放。设备不支持时会自动退回普通模式
+- **倍速和音调分开调**，歌与歌之间可以淡入淡出，音量忽大忽小可以打开响度均衡
+- **换设备不断**：插拔耳机、切换音箱时，会接着在新设备上播放
+
+### 和朋友一起听：一个人切歌，大家一起换
+
+开一个云端房间，把邀请发给朋友，就能一起听同一首歌。播放、暂停、切歌和进度都会跟着对上，电脑和手机可以进同一间。中途断线了会自己连回来。
+
+<img src="docs/images/readme/together-cloud-zh.svg" width="100%" alt="动态示意图：你的电脑和朋友的手机在同一个云端房间，电脑上点下一首，两边的封面和歌名同时换掉" />
+
+家里的电脑、手机、平板连着同一个 Wi-Fi，也能凑成一套音响，不用服务器，也不用每台都登录。每台设备先对好时间、备好歌，再约定同一刻一起出声。
+
+<img src="docs/images/readme/together-lan-zh.svg" width="100%" alt="动态示意图：房主的电脑把歌传给四部手机，每台依次显示“准备好了”，到了约好的同一刻，五台设备的声波从同一条线开始" />
+
+### 同步：换一台设备，歌单还是那份
+
+打开同步后，歌单、收藏、最近播放和听歌统计，在电脑和手机上是同一份。改动几秒后就会自动上传，另外几台下次同步时就能收到。
+
+<img src="docs/images/readme/sync-zh.svg" width="100%" alt="动态示意图：电脑上点了红心，红心先进入你自己的 GitHub 或 WebDAV 仓库，再出现在手机和另一台电脑上" />
+
+- **存在你自己那里**：放进你自己的 GitHub 仓库，或者支持 WebDAV 的网盘，不经过开发者的服务器
+- **两边都改过也不怕**：会把几台设备的改动合到一起，不是谁后传就盖掉谁
+- **只同步记录，不传音乐文件**
+
+在「设置 → 备份 & 同步」里打开，几台设备都要先更新到最新版本。同步文件没有加密，请放在私有的仓库里。[详细步骤在这里](./docs/user-guide.md#github-同步)。
+
+### 稳得住，出错有退路
+
+- **显卡驱动有问题也能打开**：界面起不来时，会自动改用兼容渲染再启动一次，并告诉你原因
+- **界面崩了自己恢复**：网页组件意外退出时会重新加载，回到原来的页面和进度
+- **更新到一半断电也不怕**：下次启动会先恢复到能用的版本
+- **没下载完的歌**：重新打开应用会继续排队下载
+- **写到一半不留坏文件**：设置、歌单和下载都是写完整了才替换旧文件
+
+### 明暗两套，颜色跟着歌走
+
+浅色、深色都有，主题色可以跟着封面变，也可以自己选。背景图、字体、界面大小和应用图标都能换，界面支持简体中文、繁体中文、英文和日文。
+
+<img src="docs/images/readme/themes-zh.webp" width="100%" alt="左边是浅色的首页，右边是深色的歌单页，正在播放的歌整行高亮" />
+
+### 模组：给播放器加点自己的东西
+
+播放页可以下雪，图标可以换成节日的样子，首页可以整个换成自己的，也可以接入一个自己写的音源。这些都由模组来做。一个模组就是一个 `.zip` 或者 `.js` 文件，装好打开开关就生效，**给手机写的模组在电脑上不用改就能装**。
+
+- **自带十一个**：飘雪、极光、星空、落樱、烟花、孔明灯，还有过节时会换图标的「节日」，数量和颜色都能调
+- **洛雪音乐助手的音源脚本也能用**：从文件或链接导入。应用不附带音源脚本，也不推荐具体的脚本
+- **权限由你定**：能访问哪些网站、能不能改歌词，安装前一项项列出来，不想给的可以关掉。模组单独运行在一个没有联网和文件权限的进程里，拿不到你的登录信息
+- **没用到就不占地方**：没有模组在工作时，那个进程也不存在
+
+装别人写的模组：打开「设置 → 模组」，选文件、填链接，或者把文件拖进去，看过它要的权限再点安装。怎么用、和手机有哪些不一样，看[使用手册](./docs/user-guide.md#模组)；想自己写，看[模组开发文档](https://github.com/cwuom/NeriPlayer/blob/master/docs/mod/README.md)。
+
+### 还有这些
+
+- **心动模式**：在当前的歌后面接着推荐，不喜欢的歌手可以屏蔽
+- **下载**：各平台的歌都能存到自己选的文件夹，标签、封面和歌词一起写好
+- **睡眠定时器**：可以倒计时，也可以放完这首或整个队列再停
+- **评论**：网易云音乐和哔哩哔哩的评论，边听边看
+- **哔哩哔哩分 P 和片段跳过**：合集整组加入队列，片头片尾可以设成自动跳过
+
+每项功能的详细说明都在[使用手册](./docs/user-guide.md)里。
+
+## 常见问题
+
+**要花钱吗？**<br>
+不用。应用免费，没有广告，也不接受任何形式的捐赠和赞助。
+
+**能听会员歌曲吗？**<br>
+看你自己账号的权限。NeriPlayer 不提供音乐内容，也不提供绕过付费、DRM 或地区限制的办法。
+
+**一定要登录吗？**<br>
+不用。电脑里的歌不登录就能听。网易云音乐和哔哩哔哩不登录的话，搜索、歌单和播放可能会受限。
+
+**别人写的模组安全吗？**<br>
+模组拿不到你在网易云音乐、哔哩哔哩这些平台的登录信息，也读不到电脑里的文件，要用的每一项权限都得你同意。不过能联网的模组，可以把你让它看到的内容发出去，所以只装信得过的，用不上的权限就关掉。[怎么判断](./docs/user-guide.md#模组)
+
+**我的账号和听歌记录会传到哪里？**<br>
+默认都只存在你的电脑里，应用里没有广告、统计和崩溃分析 SDK。打开同步后，歌单和统计只会写进你自己的 GitHub 仓库或 WebDAV。完整说明见[隐私与数据](./docs/user-guide.md#隐私与数据)。
+
+**双击后没有窗口，或者窗口一直空白、黑屏？**<br>
+多半是显卡驱动的问题，应用会自动切换到兼容渲染。还是打不开的话，Windows 上按住 Shift 键再启动，Linux 上在终端运行 `neri-player-desktop --safe-mode`。其他原因见 [Windows](./docs/user-guide.md#windows-启动与显卡兼容) 和 [Linux](./docs/user-guide.md#linux-启动与显卡兼容) 的排查说明。
+
+**遇到问题找谁？**<br>
+提交 [Issue](https://github.com/cwuom/NeriPlayer-Desktop/issues)，写上系统版本、「设置 → 关于」里的构建版本和出错前做了什么，[附上日志](./docs/user-guide.md#问题反馈)会更快找到原因。提问前也可以先翻翻[已知问题](./docs/user-guide.md#已知问题与能力边界)。
 
 > [!IMPORTANT]
-> macOS 安装包为 ad-hoc 签名（未经公证）。首次打开如被 Gatekeeper 拦截，
-> 请在访达中右键 → 打开，或执行
-> `xattr -cr /Applications/NeriPlayer.app` 后再启动。
-> Windows 安装包未做代码签名，SmartScreen 提示属预期现象。
+> 本项目仅供学习与研究使用，请勿用于非法用途。请只在你拥有权利、授权或平台规则允许的范围内访问、播放或保存内容。
+>
+> 项目不提供媒体内容、密钥、规避付费 / DRM / 地区限制的方案，也不提供公共云端曲库、媒体代理或再分发服务。
 
-### b. 下载 CI 版本
+## 给开发者
 
-前往 [GitHub Actions](https://github.com/cwuom/NeriPlayer-Desktop/actions)
-的 `Artifacts` 工作流，下载最近一次成功构建的四平台产物
-（`NeriPlayer-Windows-x64 / macOS-arm64 / macOS-x64 / Linux-x64`）。
-
-### c. 本地构建
-
-前置要求：**Node.js 20+**、**pnpm 9.15.9**（`corepack enable` 即可）、
-**Rust 1.95.0**（`rust-toolchain.toml` 会自动固定），以及平台依赖：
-
-- **Windows**：Visual Studio C++ Build Tools、WebView2 运行时
-- **macOS**：Xcode Command Line Tools
-- **Linux**（Debian/Ubuntu 示例）：
-  ```bash
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-    librsvg2-dev patchelf libasound2-dev
-  ```
-
-构建步骤：
+用 [Tauri 2](https://v2.tauri.app/start/prerequisites/)、Vue 3 和 Rust 写成。装好 Git、Node.js 20、pnpm 9.15.9、rustup 和支持 C++17 的编译器后：
 
 ```bash
 git clone --recursive https://github.com/cwuom/NeriPlayer-Desktop.git
 cd NeriPlayer-Desktop
-pnpm install
-pnpm tauri dev      # 开发运行（Vite :1420 + Rust shell）
-pnpm tauri build    # 生产打包，产物在 src-tauri/target/release/bundle/
+pnpm install --frozen-lockfile
+pnpm tauri dev
 ```
 
-仓库依赖 Git 子模块（`vendor/applemusic-like-lyrics`），
-克隆时请务必带 `--recursive`，或补执行
-`git submodule update --init --recursive`。
-
-首次启动后，在「设置」中登录所需平台账号即可解锁在线能力；
-连续点击版本号 **7 次** 可解锁开发者模式，侧栏会出现 `Debug` 页。
-
----
-
-## 核心特性 / Key Features
-
-- 🎧 **多源探索与播放**：
-  支持网易云音乐、QQ 音乐、Bilibili、YouTube Music 与本地音频播放。
-- 🏠 **首页推荐与继续播放**：
-  最近播放、网易云每日推荐歌单/歌曲、热门与私人雷达歌曲栏目、
-  跨平台歌单入口；国际化模式下且已登录 YouTube 时，
-  优先展示 YouTube Music 首页货架。
-- 🔍 **分层搜索能力**：
-  `探索` 页按平台独立搜索（网易云 / Bilibili / YouTube Music），
-  并提供 Bilibili 与 YouTube 发现货架；
-  播放页元数据与歌词补全使用网易云 + QQ 音乐，并接入 LRCLIB。
-- 🗂️ **媒体库分类浏览**：
-  本地 / 收藏（歌单 + 已关注艺术家）/ 下载 / 网易云（歌单 + 专辑）/
-  Bilibili 收藏夹 / YouTube Music 歌单，每个分类独立搜索，
-  关键词切换分类后仍保留。
-- 🧠 **播放核心**：
-  队列管理、随机/循环模式、播放请求代际防串扰、失败恢复、
-  进度与播放模式记忆（可关）。
-- 🌊 **流式播放**：
-  渐进式缓冲、自适应 Range 拉流、分片音频快速 seek、
-  暂停时静默拖动、在途请求去重与预取。
-- 🎚️ **播放音效**：
-  倍速、响度增益、按歌曲实时响度均衡、5 频段均衡器（预设 + 手动）。
-- ⬇️ **应用内下载**：
-  多平台音频下载、歌词/翻译歌词/封面 sidecar 落盘、
-  文件名模板、自定义下载目录、进度事件、批量取消、
-  损坏校验与失效清理、在文件管理器中显示。
-- 🩷 **本地歌单与收藏**：
-  创建/重命名/删除/排序歌单、多选批量操作、指针拖拽排序、
-  网易云歌曲喜欢/取消喜欢，收藏歌单按来源平台跳转详情。
-- 🧑‍🎤 **网易云艺术家**：
-  艺术家详情、热门歌曲与专辑分页浏览，收藏页提供艺术家分类入口。
-- 📊 **播放统计**：
-  按歌曲稳定身份记录播放次数、收听时长与每日统计桶，
-  提供概览视图，并参与 GitHub / WebDAV 同步。
-- 🕘 **最近播放**：
-  独立页面浏览与管理，删除记录参与云同步（跨端删除不复活）。
-- ☁️ **GitHub / WebDAV 同步**：
-  同步本地歌单、收藏、最近播放与播放统计，三路合并，
-  支持省流格式；另有歌单 JSON 与完整配置的导入/导出。
-- 🎧 **一起听**：
-  创建/加入房间，WebSocket 实时同步播放状态与队列，
-  支持成员控制开关、成员进出自动暂停、循环/随机模式同步、
-  直链共享开关与自定义服务端地址。
-- 🌈 **个性化与主题**：
-  主题色与动态取色、浅色/深色、主题色平滑过渡、自定义背景图
-  （模糊/透明度可调）、界面显示项开关（封面角标、工具栏、
-  音质切换、音频规格等）、默认启动页；
-  界面语言支持简体中文、繁體中文、English、日本語。
-- ✨ **播放页动效与歌词**：
-  WebGL 流体动态背景（音频响应）、封面模糊背景、AMLL 逐字歌词、
-  翻译歌词、歌词模糊与字号、逐源歌词偏移 + 单曲歌词偏移。
-- 🪟 **桌面系统集成**：
-  系统媒体键与 SMTC / MPRIS 媒体会话、单实例保护、
-  无边框自绘标题栏（macOS 原生红绿灯布局）。
-- ⌨️ **全键盘快捷键**：
-  见 [键盘快捷键](#键盘快捷键--keyboard-shortcuts)。
-- 🧾 **登录友好**：
-  内置 WebView 登录窗口自动捕获 Cookie（含 HttpOnly），
-  支持手动 Cookie 导入与登录态校验。
-- 🧯 **存储管理**：
-  存储占用分组统计与缓存清理，不影响用户主动下载的内容。
-- 🛠️ **开发者模式与调试**：
-  平台连通性探针、实时日志、崩溃报告查看/清理、调试报告导出。
-
----
-
-## 平台现状 / Platform Status
-
-- **网易云音乐**：
-  WebView 登录、搜索、每日推荐/精选/高质量歌单、用户歌单与订阅专辑、
-  歌单/专辑详情、艺术家详情（热门歌曲/专辑分页）、喜欢/取消喜欢、
-  多音质取流、歌词（含 YRC 逐字与翻译）、下载。
-- **QQ 音乐**：
-  搜索、多音质取流、歌词与播放页元数据补全；
-  当前无账号登录态，能力受游客接口限制。
-- **Bilibili**：
-  WebView 登录、视频搜索、创建/订阅收藏夹浏览、DASH 音频取流、
-  封面代理加载（Referer 处理）、下载、发现货架。
-- **YouTube Music**：
-  WebView 登录、首页 Feed、歌单浏览与详情、搜索、取流、下载、
-  账号资料刷新。
-- **本地音频**：
-  目录扫描导入、本地歌单管理、本地艺术家聚合与详情页。
-- **LRCLIB**：
-  外部歌词来源，带时长精确匹配。
-
----
-
-## 与 Android 端的关系 / Relationship with the Android app
-
-桌面端刻意保持与 [NeriPlayer (Android)](https://github.com/cwuom/NeriPlayer)
-的行为一致：
-
-- **同步协议互通**：ProtoBuf 字段号与 Android `SyncDataModels.kt` 的
-  `@ProtoNumber` 逐一对齐，同一个 GitHub 仓库 / WebDAV 远端可被
-  两端交替读写，三路合并语义一致（含删除记录与成员 token）。
-- **一起听互通**：桌面客户端与 Android 客户端连接同一套
-  Cloudflare Workers 服务端，可同处一个房间。
-- **交互对齐**：媒体库分类、设置项、调试页、歌词行为等
-  以 Android 端为基准移植。
-- **版本号格式一致**：`<git短哈希>.<MMddHHmm>`。
-
-Android 端独有的移动平台能力（USB 独占播放、悬浮/状态栏歌词、
-SAF 目录、安全模式等）不在桌面端范围内；桌面端仍在持续补齐
-其余能力，遇到两端行为不一致的场景欢迎提 Issue。
-
----
-
-## 实现概览 / Implementation Notes
-
-### 构建与版本
-
-- 前端：Vue 3.5 + Pinia + Vue Router + vue-i18n + Vite 6 + TypeScript 5.8
-- 后端：Rust 2021（工具链固定 `1.95.0`）+ Tauri 2
-- 包管理：pnpm `9.15.9`（pinned），CI 使用 Node 20
-- 版本名格式：`<git短哈希>.<MMddHHmm>`（Asia/Taipei 时区），
-  由 `src-tauri/build.rs` 注入 `BUILD_UUID / BUILD_TIMESTAMP / BUILD_VERSION`，
-  应用内通过 `get_build_info` 命令展示
-- CI（GitHub Actions）：
-  - `CI`：前端 `vue-tsc + vite build`；后端 `cargo check --locked`
-    覆盖 Windows / macOS(arm64+x64) / Linux 四个 target
-  - `Artifacts`：main 分支推送即构建四平台产物
-  - `Release`：推送 `v*` 标签后构建并发布 GitHub Release
-- 打包目标：Windows MSI + NSIS；macOS DMG（Intel 10.15+ / arm64 11.0+，
-  ad-hoc 签名）；Linux deb + rpm + AppImage
-
-### 进程与 IPC
-
-- 前端从不直接访问音乐平台；每个平台请求都经由 Rust
-  `#[tauri::command]`，命令统一注册在 `src-tauri/src/main.rs` 的
-  `generate_handler![...]` 中（约 140 个命令，按
-  player / library / search / lyrics / settings / auth / recommend /
-  sync / download / listen_together / stats / storage / debug 分域）。
-- 后端通过事件向前端推送状态：`player:position`、`player:audio-level`、
-  `player:track-ended`、`download-progress`、`playlists-changed`、
-  `playback-stats-changed`、`lt:*`、`media:*` 等；
-  后台 ticker 线程轮询播放器并发出进度与结束事件。
-- `AppState` 是唯一被 `.manage()` 的共享状态：播放引擎、播放队列、
-  可重建的 `reqwest` 客户端（用于切换代理直连）、共享 Cookie jar、
-  各平台登录态、一起听会话与下载任务注册表。
-
-### 音频引擎
-
-- `cpal` 输出 + `symphonia` 解码，`lofty` 读取音频标签；
-  播放路径覆盖本地文件、内存字节与网络流（渐进缓冲 + 自适应 Range）。
-- 淡入淡出与交叉淡入淡出在引擎层实现；EQ、响度均衡、响度增益、
-  倍速在解码管线上生效。
-- 播放请求带代际（generation）防止旧请求覆盖新请求；
-  seek 结果按代际采纳，避免拖动竞态。
-- 系统媒体会话经 `souvlaki` 接入 SMTC（Windows）/ MPRIS（Linux）/
-  macOS Now Playing，媒体键动作通过通道回传前端。
-
-### 平台 API 与请求签名
-
-- 每个平台一个模块（`api/netease`、`api/qq`、`api/bilibili`、
-  `api/youtube`）加 `api/lrclib`；签名/加密逻辑隔离存放：
-  - `netease/crypto.rs` — WEAPI / EAPI / linuxapi 的 AES + RSA 加密
-  - `bilibili/wbi.rs` — WBI mixin-key 参数签名
-  - `auth/youtube_hash.rs` — SAPISIDHASH 授权头生成
-- 登录通过内置 WebView 窗口加载平台登录页，轮询捕获 Cookie
-  （含 HttpOnly），检测到会话 Cookie 后自动关窗保存。
-
-### 云同步
-
-- 同步对象：本地歌单、收藏歌单、最近播放（含删除记录）、
-  播放统计（含每日桶与清空标记）、歌单歌曲删除记录与同步日志。
-- `merge.rs` 对照基准快照做三路合并（不是 last-write-wins）；
-  歌曲成员携带因果 token，跨端删除/恢复不会互相覆盖。
-- 省流格式为 ProtoBuf + GZIP + Base64，关闭省流时为 JSON；
-  两种格式均与 Android 端互通。
-- GitHub Token 与 WebDAV 密码保存在应用侧加密存储中
-  （见下节），不落明文配置。
-
-### 凭据与本地数据
-
-- Release 构建使用应用侧加密文件存储凭据（Cookie、GitHub Token、
-  WebDAV 密码），与 Android 端 EncryptedSharedPreferences 的
-  威胁模型一致：防「文件被拷走后可读」；
-  旧版系统钥匙串中的凭据会在首次读取时自动迁移。
-- 歌单等本地数据以 JSON 落盘，统一走原子写入工具（临时文件 + rename），
-  避免断电/崩溃导致文件损坏。
-- 日志经脱敏处理后写入文件（可配置级别与开关），
-  崩溃报告独立落盘。
-
----
-
-## 键盘快捷键 / Keyboard Shortcuts
-
-| 快捷键 | 动作 |
-| --- | --- |
-| `Space` | 播放 / 暂停 |
-| `Ctrl/Cmd + →` / `Ctrl/Cmd + ←` | 下一首 / 上一首 |
-| `→` / `←` | 快进 / 快退（`Shift` 加大步长） |
-| `↑` / `↓` | 音量加 / 减 |
-| `M` | 静音 |
-| `S` | 随机播放 |
-| `R` | 循环模式 |
-| `Ctrl/Cmd + P` | 打开 / 收起正在播放 |
-| `Ctrl/Cmd + F` | 搜索 |
-| `Esc` | 分层关闭浮层（歌词 → 播放页 → 面板） |
-
----
-
-## GitHub / WebDAV 同步 / Cloud Sync
-
-NeriPlayer Desktop 支持将本地元数据同步到 **用户自己的 GitHub 仓库**
-或 WebDAV 远端文件，配置入口在「设置 → 备份与同步」。
-
-当前同步对象：
-
-- 本地歌单（含歌曲自定义名称/歌手/封面、匹配歌词与单曲歌词偏移）
-- 收藏歌单
-- 最近播放记录及其删除记录
-- 播放统计（含每日统计桶）
-
-技术细节：
-
-- 🔒 **本地安全存储**：GitHub Token 与 WebDAV 密码保存在
-  应用侧加密存储中。
-- 🧩 **冲突处理**：三路合并对照基准快照裁决歌单、收藏、历史、
-  删除记录与播放统计；歌曲成员携带因果 token，
-  从备份恢复的内容不会被旧删除记录再次删掉。
-- 🪶 **省流模式**：ProtoBuf + GZIP 的 `backup.bin`；
-  关闭省流模式时使用 JSON。
-- 🔄 **跨端互通**：与 Android 端共用同一数据模型，
-  同一远端可被两端交替读写。
-- 🚫 **同步边界**：不会上传音频文件、下载内容、Cookie 或播放 Token。
-- 📦 **远端格式**：GitHub 仓库 / WebDAV 文件不是端到端加密备份，
-  远端文件由用户自行保管。
-
-使用方法（GitHub 为例）：
-
-1. 创建 GitHub Personal Access Token（需要 `repo` 权限）。
-2. 在应用内完成 Token 校验，选择创建默认私有仓库或接入已有仓库。
-3. 手动点击立即同步，或让本地变更触发同步。
-
-另有 **歌单 JSON 导入/导出** 与 **完整配置导入/导出**
-（含设置、授权与同步配置，适合自用迁移，不应公开分享）。
-
----
-
-## 一起听 / Listen Together
-
-- 支持创建房间或加入他人房间，通过 WebSocket 实时同步播放、暂停、
-  进度、切歌与循环/随机模式；支持成员控制开关、成员进出自动暂停、
-  直链共享开关与自定义服务端地址。
-- 服务端与 Android 端共用，基于 **Cloudflare Workers + Durable Objects**：
-  - 仓库内源码：Android 仓库的
-    [np-submodule/NeriPlayer-LTW](https://github.com/cwuom/NeriPlayer/tree/master/np-submodule/NeriPlayer-LTW)
-  - 公开部署模板：
-    [TheSmallHanCat/NeriPlayer-LTW](https://github.com/TheSmallHanCat/NeriPlayer-LTW)
-- 房间号固定为 6 位可读字符；昵称长度 1-24，
-  允许中文、英文字母和数字（与服务端约束一致）。
-
----
-
-## 发展规划 / Roadmap
-
-### 方向探索
-
-这些方向会根据维护精力、平台可用性和社区反馈调整，不承诺固定周期。
-
-- [ ] QQ 音乐账号登录与库页能力
-- [ ] 系统托盘与系统级全局快捷键
-- [ ] 应用内自动更新通道
-- [ ] 下载断点续传与队列恢复
-- [ ] 持续对齐 Android 端新能力
-
-### 近期已落地
-
-- [x] 网易云艺术家详情页与收藏页艺术家分类
-- [x] 国际化模式下 YouTube Music 首页货架优先
-- [x] 分层 ESC 关闭、光标锚定菜单与菜单细节打磨
-- [x] 指针拖拽排序、多选工具栏与稳定拖放指示器
-- [x] 自适应 Range 流式拉流、分片快速 seek 与静默拖动
-- [x] 主题色平滑过渡与设置页动效
-- [x] macOS 原生 unified toolbar 居中红绿灯标题栏
-- [x] 三路合并语义与 Android 对齐，修复数据丢失路径
-- [x] 原子文件写入与存储损坏防护
-- [x] 凭据加密存储与日志脱敏
-- [x] 调试台对齐 Android（探针 / 日志 / 崩溃报告）
-- [x] 单实例保护与 Linux 依赖修复
-- [x] AMLL 逐字歌词、YRC 接入与歌词右键菜单
-- [x] 一起听循环/随机模式同步与会话防护
-
----
-
-## 问题反馈 / Bug Report
-
-- 反馈前建议先开启开发者模式（设置页连续点击 **版本号** 7 次），
-  侧栏会出现 `Debug` 页。
-- Debug 页可查看实时日志、崩溃报告，并一键导出调试报告；
-  「设置 → 日志」可开启持久文件日志并调整级别。
-- 前往 [Issues](https://github.com/cwuom/NeriPlayer-Desktop/issues)
-  按模板提供：操作系统与版本、应用版本（设置页可复制构建信息）、
-  复现步骤与关键日志。
-
----
-
-## 已知问题 / Known Issues
-
-### 安装与签名
-
-- macOS 安装包为 ad-hoc 签名，首次启动可能被 Gatekeeper 拦截，
-  处理方式见 [快速体验](#快速体验--getting-started)。
-- Windows 安装包未做代码签名，SmartScreen 提示属预期现象。
-- Linux 需要 WebKitGTK 4.1 运行时；deb 依赖已在包内声明。
-
-### 网络
-
-- 请合理配置代理规则；全局代理可能导致部分第三方接口返回异常数据。
-  设置中提供「绕过系统代理」直连开关。
-
-### 能力边界
-
-- QQ 音乐当前无账号登录态，能力受游客接口限制。
-- 下载暂不支持断点续传；取消即清理。
-- Android 端独有的移动能力（USB 独占、悬浮/状态栏歌词、SAF、
-  安全模式等）不在桌面端范围。
-- GitHub / WebDAV 同步不是端到端加密；完整配置导出文件包含授权信息，
-  请自行妥善保管。
-
----
-
-## 隐私与数据 / Privacy
-
-- NeriPlayer Desktop 不提供公共云端媒体分发服务，也不接入广告 SDK、
-  第三方统计或崩溃分析 SDK。
-- 歌单、收藏、最近播放、播放统计、下载文件、设置与授权信息
-  默认保存在本机。
-- 如用户主动开启 GitHub / WebDAV 同步，仅同步歌单、收藏、
-  历史和播放统计等元数据，远端由用户自行选择和保管。
-- 不会将音频文件、下载内容、Cookie 或播放 Token 上传给开发者。
-- 出于账号安全考虑，应用不会把本地播放历史或播放统计
-  回写到第三方音乐平台。
-- 完整配置导出文件包含设置、授权信息和同步配置，适合自用迁移，
-  不应公开分享。
-- 第三方平台侧的访问日志与风控策略，由对应平台按照其自身
-  隐私政策处理。
-
----
-
-## 鸣谢 / Reference
-
-<table>
-<tr>
-  <td><a href="https://github.com/cwuom/NeriPlayer">NeriPlayer (Android)</a></td>
-  <td>✨ 一个把多源在线播放、本地管理、歌词体验和自建同步做进原生 Android 的音频播放器 🎵</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/amll-dev/applemusic-like-lyrics">applemusic-like-lyrics</a></td>
-  <td>An Apple Music style lyric player component, with React &amp; Vue support. 一个类 Apple Music 歌词显示组件</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/chaunsin/netease-cloud-music">netease-cloud-music</a></td>
-  <td>✨ 网易云音乐 Golang 实现 🎵</td>
-</tr>
-<tr>
-  <td><a href="https://github.com/SocialSisterYi/bilibili-API-collect">bilibili-API-collect</a></td>
-  <td>哔哩哔哩 API 收集整理</td>
-</tr>
-<tr>
-  <td><a href="https://lrclib.net">LRCLIB</a></td>
-  <td>开放的歌词数据库服务</td>
-</tr>
-</table>
-
----
-
-## 更新周期 / Update Cycle
-
-- 项目处于开发中，Release 通常按功能批次手动发布。
-- 播放、本地数据与同步链路会优先维护。
-- 第三方平台能力可能受平台策略影响，欢迎提交 Issue、PR 或复现日志。
-
----
-
-## 支持方式 / Support
-
-- 由于项目特殊性，暂不接受任何形式的捐赠。
-- 欢迎通过提交 Issue、PR 或分享使用体验来支持项目发展。
-
----
-
-## 许可证 / License
-
-NeriPlayer Desktop 使用 **MIT** 开源许可证发布，
-详细条款请参阅 [LICENSE](./LICENSE)。
-
-> Android 端使用 GPL-3.0，两个仓库的许可证相互独立；
-> 子模块 `vendor/applemusic-like-lyrics` 遵循其自身许可证。
-
----
-
-# Contributing to NeriPlayer Desktop / 贡献指南
-
-贡献前请先阅读完整的 [CONTRIBUTING.md](./CONTRIBUTING.md)
-与 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。
-
-
-
+- **自己编译、提交代码**：[贡献指南](./CONTRIBUTING.md)、[实现概览](./docs/implementation.md)
+- **写模组**：[模组开发文档](https://github.com/cwuom/NeriPlayer/blob/master/docs/mod/README.md)，和手机版通用
+- **自建一起听服务端**：[部署说明](./docs/user-guide.md#一起听服务端部署)
+
+接下来想做的有更完整的 QQ 音乐支持、下载断点续传，以及在更多系统和桌面环境上验证。欢迎提 Issue 和 PR，也请遵守[社区行为准则](./CODE_OF_CONDUCT.md)。
+
+## 鸣谢与许可
+
+- [NeriPlayer Android](https://github.com/cwuom/NeriPlayer)：功能、同步模型、一起听协议与原生 DSP 来源
+- [applemusic-like-lyrics](https://github.com/amll-dev/applemusic-like-lyrics)：逐字歌词渲染与流体背景组件
+- [netease-cloud-music](https://github.com/chaunsin/netease-cloud-music)、[bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)、[ejs](https://github.com/yt-dlp/ejs)：平台接口的参考资料
+- [LRCLIB](https://lrclib.net)：开放歌词服务
+- [FFmpeg](https://ffmpeg.org/)：扩展音频解码与解封装
+- [ExecuTorch](https://github.com/pytorch/executorch)：卡拉 OK 与逐字对齐的本机推理
+
+项目以 [GPL-3.0-or-later](./LICENSE) 发布，可以自由使用、修改和分发，分发修改版时也要遵守同样的许可。
+
+- 2026-10-07 之前以 MIT 发布的代码保留[原声明](./LICENSES/MIT.txt)
+- `vendor/applemusic-like-lyrics` 按 AGPL-3.0 分发；随包的精简 FFmpeg 按 LGPL-2.1-or-later 分发，见 [FFmpeg 说明](./src-tauri/crates/neri-playback/native/ffmpeg/README.md)
+- 移植的原生 DSP 遵循其 GPL-3.0 来源许可，不适用 Android USB 部分的替代授权，见 [DSP 说明](./src-tauri/crates/neri-playback/native/dsp/README.md)
+- 其他第三方代码见 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)，各自保留原许可
+
+<div align="center">
+
+<a href="https://www.star-history.com/?repos=cwuom%2FNeriPlayer-Desktop&type=timeline&legend=bottom-right">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=cwuom/NeriPlayer-Desktop&type=timeline&theme=dark&legend=bottom-right" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=cwuom/NeriPlayer-Desktop&type=timeline&legend=bottom-right" />
+    <img alt="Star 数量变化" width="720" src="https://api.star-history.com/chart?repos=cwuom/NeriPlayer-Desktop&type=timeline&legend=bottom-right" />
+  </picture>
+</a>
+
+</div>
