@@ -257,7 +257,7 @@ function openPlaylistMenu(event: MouseEvent, playlist: HomePlaylist) {
                 <span v-else class="index-num">{{ index + 1 }}</span>
               </div>
               <div class="track-cover">
-                <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy" />
+                <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" :netease-size="128" loading="lazy" />
                 <span v-else class="material-symbols-rounded filled">music_note</span>
               </div>
               <div class="track-info">

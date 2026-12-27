@@ -381,7 +381,7 @@ function handleQueueContextMenuClick(item: ContextMenuActionItem) {
             <span v-else class="qi-num">{{ index + 1 }}</span>
           </div>
           <div class="qi-cover">
-            <BilibiliCoverImage v-if="entry.track.coverUrl" :src="entry.track.coverUrl" loading="lazy">
+            <BilibiliCoverImage v-if="entry.track.coverUrl" :src="entry.track.coverUrl" :netease-size="128" loading="lazy">
               <span class="material-symbols-rounded filled">music_note</span>
             </BilibiliCoverImage>
             <span v-else class="material-symbols-rounded filled">music_note</span>

@@ -326,7 +326,53 @@ describe('recommend store', () => {
     })
   })
 
+  it('does not refresh the next account after old library writes finish', async () => {
+    const response = deferred<unknown>()
+    router.on('netease_create_playlist', () => response.promise)
+    router.on('netease_add_songs_to_playlist', () => response.promise)
+    router.on('netease_follow_artist', () => response.promise)
+    const recommend = useRecommendStore()
+    const pending = [
+      recommend.createCloudPlaylist('old'),
+      recommend.changeCloudTracks(1, [9], 'add'),
+      recommend.setArtistFollowed(2, true),
+    ]
+    recommend.invalidatePlatform('netease')
+    response.resolve({ code: 200 })
+    await Promise.all(pending)
+    expect(router.callsOf('get_user_playlists')).toHaveLength(0)
+    expect(router.callsOf('netease_get_followed_artists')).toHaveLength(0)
+  })
+
   describe('liked songs', () => {
+    it('ignores late list and mutation responses after switching accounts', async () => {
+      const list = deferred<unknown>()
+      const like = deferred<unknown>()
+      router.on('get_liked_song_ids', () => list.promise, () => ({ ids: [7] }))
+      router.on('like_song', () => like.promise)
+      const recommend = useRecommendStore()
+      const pending = [recommend.fetchLikedSongIds(), recommend.toggleLikeSong(9, true)]
+      recommend.invalidatePlatform('netease')
+      await recommend.fetchLikedSongIds()
+      list.resolve({ ids: [1] })
+      like.resolve({ code: 200 })
+      await Promise.all(pending)
+      expect([...recommend.likedSongIds]).toEqual([7])
+    })
+
+    it('merges confirmed changes into a slower list without losing unrelated songs', async () => {
+      const list = deferred<unknown>()
+      router.on('get_liked_song_ids', () => list.promise)
+      router.on('like_song', () => ({ code: 200 }))
+      const recommend = useRecommendStore()
+      const pending = recommend.fetchLikedSongIds()
+      await recommend.toggleLikeSong(1, false)
+      await recommend.toggleLikeSong(9, true)
+      list.resolve({ ids: [1, 7] })
+      await pending
+      expect([...recommend.likedSongIds]).toEqual([7, 9])
+    })
+
     it('keeps only numeric ids from the like list', async () => {
       router.on('get_liked_song_ids', () => ({ ids: [1, '2', 3, null] }))
       const recommend = useRecommendStore()

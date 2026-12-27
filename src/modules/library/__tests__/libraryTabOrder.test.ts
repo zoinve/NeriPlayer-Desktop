@@ -11,13 +11,14 @@ import {
 
 describe('libraryTabDisplayOrder', () => {
   it('keeps the default order when nothing is saved', () => {
+    expect(libraryTabDisplayOrder([])[0]).toBe('netease')
     expect(libraryTabDisplayOrder([])).toEqual([...LIBRARY_TAB_KEYS])
     expect(libraryTabDisplayOrder(undefined)).toEqual([...LIBRARY_TAB_KEYS])
   })
 
   it('puts saved tabs first and appends the rest in default order', () => {
     expect(libraryTabDisplayOrder(['favorite', 'bilibili', 'unknown', 'favorite', ' local '])).toEqual([
-      'favorite', 'bilibili', 'local', 'my_music', 'downloads', 'netease', 'youtube_music',
+      'favorite', 'bilibili', 'local', 'netease', 'my_music', 'downloads', 'youtube_music',
     ])
   })
 
@@ -34,7 +35,7 @@ describe('normalizeLibraryTabOrder', () => {
 
   it('stores an empty order when the result matches the default order', () => {
     expect(normalizeLibraryTabOrder([...LIBRARY_TAB_KEYS])).toEqual([])
-    expect(normalizeLibraryTabOrder(['local', 'favorite'])).toEqual([])
+    expect(normalizeLibraryTabOrder(['netease', 'local'])).toEqual([])
   })
 
   it('treats anything but an array as not customized', () => {
@@ -46,29 +47,29 @@ describe('normalizeLibraryTabOrder', () => {
 describe('moveLibraryTab', () => {
   it('moves a tab to the requested display position', () => {
     expect(moveLibraryTab([], 'favorite', 0)).toEqual([
-      'favorite', 'local', 'my_music', 'downloads', 'netease', 'bilibili', 'youtube_music',
+      'favorite', 'netease', 'local', 'my_music', 'downloads', 'bilibili', 'youtube_music',
     ])
     expect(moveLibraryTab(['favorite'], 'local', 6)).toEqual([
-      'favorite', 'my_music', 'downloads', 'netease', 'bilibili', 'youtube_music', 'local',
+      'favorite', 'netease', 'my_music', 'downloads', 'bilibili', 'youtube_music', 'local',
     ])
   })
 
   it('clamps the target and returns null when nothing changes', () => {
-    expect(moveLibraryTab([], 'local', -3)).toBeNull()
+    expect(moveLibraryTab([], 'netease', -3)).toBeNull()
     expect(moveLibraryTab([], 'youtube_music', 99)).toBeNull()
     expect(moveLibraryTab([], 'netease', Number.NaN)).toBeNull()
   })
 
   it('falls back to following the default once the default order is restored', () => {
-    expect(moveLibraryTab(['favorite'], 'favorite', 1)).toEqual([])
+    expect(moveLibraryTab(['favorite'], 'favorite', 2)).toEqual([])
   })
 })
 
 describe('dropLibraryTab', () => {
   it('inserts before or after the drop target', () => {
-    expect(dropLibraryTab([], 'bilibili', 'local', 'before')?.slice(0, 2)).toEqual(['bilibili', 'local'])
-    expect(dropLibraryTab([], 'local', 'netease', 'after')).toEqual([
-      'favorite', 'my_music', 'downloads', 'netease', 'local', 'bilibili', 'youtube_music',
+    expect(dropLibraryTab([], 'bilibili', 'netease', 'before')?.slice(0, 2)).toEqual(['bilibili', 'netease'])
+    expect(dropLibraryTab([], 'local', 'downloads', 'after')).toEqual([
+      'netease', 'favorite', 'my_music', 'downloads', 'local', 'bilibili', 'youtube_music',
     ])
   })
 

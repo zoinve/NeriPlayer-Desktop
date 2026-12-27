@@ -53,6 +53,9 @@ pub struct HostRequest {
 
 /// 应用的其余部分。返回的东西被丢掉时，还没做完的要停下来，窗口也要收走
 pub trait ModHost: Send + Sync {
+    fn supports_audio_listen(&self) -> bool {
+        false
+    }
     fn request(&self, request: HostRequest) -> Pending<Result<Json, CallError>>;
     /// 模组的列表、状态或授权变了
     fn changed(&self);
@@ -225,7 +228,14 @@ impl RuntimeHost for Mods {
         let settings = self.setting_values(&installed);
         let language = self.language();
         self.with_code(&installed, |code| {
-            boot::boot(&installed, code, settings, &self.app_version, &language)
+            boot::boot(
+                &installed,
+                code,
+                settings,
+                &self.app_version,
+                &language,
+                self.host.supports_audio_listen(),
+            )
         })
     }
 

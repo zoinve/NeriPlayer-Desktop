@@ -9,16 +9,18 @@ pub struct AudioLevelData {
 }
 
 /// 共享音频电平数据，供 main.rs ticker 线程读取并发射事件
-/// 仅包含两个 f32，锁持有时间 <1μs
+/// 仅在有监听时保留最近一个分析窗口，解码端不等待消费者。
 #[derive(Debug, Clone)]
 pub struct SharedAudioLevel {
     pub level: f32,
     pub beat_impulse: f32,
+    window: Option<Vec<f32>>,
 }
 
 impl SharedAudioLevel {
     pub fn new() -> Arc<Mutex<Self>> {
         Arc::new(Mutex::new(Self {
+            window: None,
             level: 0.0,
             beat_impulse: 0.0,
         }))
@@ -28,21 +30,120 @@ impl SharedAudioLevel {
         if let Ok(mut lock) = shared.lock() {
             lock.level = 0.0;
             lock.beat_impulse = 0.0;
+            lock.window = None;
         }
     }
 
     pub fn try_update(shared: &Arc<Mutex<Self>>, level: f32, beat_impulse: f32) -> bool {
+        Self::publish(shared, level, beat_impulse, &[])
+    }
+
+    pub(crate) fn publish(
+        shared: &Arc<Mutex<Self>>,
+        level: f32,
+        beat_impulse: f32,
+        pcm: &[f32],
+    ) -> bool {
         let Ok(mut lock) = shared.try_lock() else {
             return false;
         };
         lock.level = level;
         lock.beat_impulse = beat_impulse;
+        if let Some(window) = &mut lock.window {
+            window.clear();
+            if pcm.len() <= window.capacity() {
+                window.extend_from_slice(pcm);
+            }
+        }
         true
     }
 
     pub fn try_snapshot(shared: &Arc<Mutex<Self>>) -> Option<(f32, f32)> {
         let lock = shared.try_lock().ok()?;
         Some((lock.level, lock.beat_impulse))
+    }
+}
+
+use crate::player::ANALYSIS_FRAME_SIZE;
+
+/// Consumer-owned FFT plan. Dropping the last subscription also releases the PCM tap.
+pub struct LiveAnalyzer {
+    shared: Arc<Mutex<SharedAudioLevel>>,
+    fft: crate::insight::features::Spectrum,
+}
+
+impl Drop for LiveAnalyzer {
+    fn drop(&mut self) {
+        if let Ok(mut lock) = self.shared.lock() {
+            lock.window = None;
+        }
+    }
+}
+
+pub struct LiveFrame {
+    pub level: f32,
+    pub beat: f32,
+    pcm: Vec<f32>,
+    power: Vec<f32>,
+}
+
+impl LiveAnalyzer {
+    pub fn new(shared: &Arc<Mutex<SharedAudioLevel>>) -> Self {
+        Self {
+            shared: shared.clone(),
+            fft: crate::insight::features::Spectrum::new(ANALYSIS_FRAME_SIZE),
+        }
+    }
+
+    pub fn attached(&self, shared: &Arc<Mutex<SharedAudioLevel>>) -> bool {
+        Arc::ptr_eq(&self.shared, shared)
+    }
+
+    pub fn pull(&mut self) -> Option<LiveFrame> {
+        let mut lock = self.shared.try_lock().ok()?;
+        let window = lock
+            .window
+            .get_or_insert_with(|| Vec::with_capacity(ANALYSIS_FRAME_SIZE));
+        if window.len() != ANALYSIS_FRAME_SIZE {
+            return None;
+        }
+        let pcm = window.clone();
+        window.clear();
+        let (level, beat) = (lock.level, lock.beat_impulse);
+        drop(lock);
+        let power = self.fft.power(&pcm, None).0.to_vec();
+        Some(LiveFrame {
+            level,
+            beat,
+            pcm,
+            power,
+        })
+    }
+}
+
+impl LiveFrame {
+    pub fn bands(&self, count: usize) -> Vec<f32> {
+        let count = count.clamp(1, 128);
+        let edge = |i: usize| {
+            i + ((self.power.len() - count) as f32 * (i as f32 / count as f32).powi(2)).round()
+                as usize
+        };
+        (0..count)
+            .map(|i| {
+                self.power[edge(i)..edge(i + 1)]
+                    .iter()
+                    .sum::<f32>()
+                    .sqrt()
+                    .min(1.0)
+            })
+            .collect()
+    }
+
+    pub fn waveform(&self, count: usize) -> Vec<f32> {
+        let count = count.min(256);
+        (0..count)
+            .map(|i| self.pcm[i * self.pcm.len() / count].clamp(-1.0, 1.0))
+            .collect()
     }
 }
 

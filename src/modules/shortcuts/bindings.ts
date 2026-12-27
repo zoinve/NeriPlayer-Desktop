@@ -77,16 +77,22 @@ const MOUSE_BUTTON_KEYS: Record<number, MouseKey> = {
   4: 'MouseForward',
 }
 
+// Windows / Linux 的 Ctrl 记作 Mod，macOS 上显式使用 Control 而非 Command。
+const playbackPrefix = isMacPlatform ? 'Ctrl+Shift' : 'Mod+Shift'
+const playbackShortcuts: ShortcutMap = {
+  toggle_play: `${playbackPrefix}+P`,
+  next: `${playbackPrefix}+ArrowRight`,
+  previous: `${playbackPrefix}+ArrowLeft`,
+  volume_up: `${playbackPrefix}+ArrowUp`,
+  volume_down: `${playbackPrefix}+ArrowDown`,
+}
+
 export const DEFAULT_LOCAL_SHORTCUTS: ShortcutMap = {
-  toggle_play: 'Space',
-  next: 'Mod+ArrowRight',
-  previous: 'Mod+ArrowLeft',
+  ...playbackShortcuts,
   seek_forward: 'ArrowRight',
   seek_back: 'ArrowLeft',
   seek_forward_large: 'Shift+ArrowRight',
   seek_back_large: 'Shift+ArrowLeft',
-  volume_up: 'ArrowUp',
-  volume_down: 'ArrowDown',
   mute: 'M',
   shuffle: 'S',
   repeat: 'R',
@@ -96,13 +102,8 @@ export const DEFAULT_LOCAL_SHORTCUTS: ShortcutMap = {
   search: 'Mod+F',
 }
 
-/// 全局默认参照主流桌面播放器的 Ctrl+Alt 组合，冲突概率低
 export const DEFAULT_GLOBAL_SHORTCUTS: ShortcutMap = {
-  toggle_play: 'Mod+Alt+P',
-  previous: 'Mod+Alt+ArrowLeft',
-  next: 'Mod+Alt+ArrowRight',
-  volume_up: 'Mod+Alt+ArrowUp',
-  volume_down: 'Mod+Alt+ArrowDown',
+  ...playbackShortcuts,
   like: 'Mod+Alt+L',
   desktop_lyrics: 'Mod+Alt+D',
   show_window: 'Mod+Alt+N',

@@ -144,6 +144,19 @@ for (const refreshRate of [60, 120, 144]) {
   })
 }
 
+await test('changing the background budget during playback does not require a remount', async () => {
+  const r = mount({ maxFps: 12 })
+  try {
+    for (let i = 0; i < 120; i++) r.frame()
+    const slow = r.draws.length
+    assert.ok(slow >= 23 && slow <= 25)
+    r.props.maxFps = 30
+    await vue.nextTick()
+    for (let i = 0; i < 120; i++) r.frame()
+    assert.ok(r.draws.length - slow >= 57 && r.draws.length - slow <= 61)
+  } finally { r.dispose() }
+})
+
 await test('the software renderer keeps its 20fps budget on a high refresh display', () => {
   const r = mount({}, { softwareRenderer: true })
   try {

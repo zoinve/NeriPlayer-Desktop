@@ -1,0 +1,307 @@
+# 原生迁移核对清单
+
+由 `python migration-check.py` 按原版源码生成。`--check` 检查漂移。勾选须另有验证记录：页面核对入口、数据、空态、返回、布局、深浅色和动画；设置核对操作、持久化和恢复；宿主核对返回结构、授权、错误与取消。映射不代表验收。
+
+## 路由 · src/main.ts（27）
+
+- [ ] `home` — `/` → Home
+- [ ] `netease-home-list` — `/home/netease/:source(daily_recommend|personalized_new_songs|personalized|daily_resource|high_quality|hot_playlists|acg_playlists)` → Home / Netease，更多列表待补
+- [ ] `explore` — `/explore` → Explore / Netease
+- [ ] `library` — `/library` → Library
+- [ ] `settings` — `/settings` → Settings
+- [ ] `downloads` — `/downloads` → Downloads
+- [ ] `recent` — `/recent` → Recent
+- [ ] `playback-stats` — `/stats` → Stats
+- [ ] `netease-playlist` — `/playlist/netease/:id` → Netease / Playlist
+- [ ] `netease-album` — `/album/netease/:id` → Netease / Album
+- [ ] `netease-manage` — `/library/netease-manage` → Netease / manage
+- [ ] `netease-cloud` — `/library/netease-cloud` → Netease / Drive
+- [ ] `netease-artist` — `/artist/netease/:id` → Netease / Artist
+- [ ] `bili-artist` — `/artist/bilibili/:mid` → Explore / Uploader
+- [ ] `youtube-artist` — `/artist/youtube/:browseId` → Explore / Artist
+- [ ] `bili-playlist` — `/playlist/bilibili/:mediaId` → BiliLibrary / Folder
+- [ ] `youtube-playlist` — `/playlist/youtube/:browseId` → YoutubeLibrary / Detail
+- [ ] `local-playlist` — `/playlist/local/:id` → Lists
+- [ ] `local-artist` — `/library/local-artist/:name` → Library / 本地歌手
+- [ ] `hot-playlist` — `/library/hot/:period(week|month)` → WeekHot / MonthHot
+- [ ] `server-album` — `/server/:profileId/album/:id` → Server / Albums，详情待核
+- [ ] `server-playlist` — `/server/:profileId/playlist/:id` → Server / Playlists，详情待核
+- [ ] `server-artist` — `/server/:profileId/artist/:id` → Server / Artists，详情待补
+- [ ] `favorite-playlist` — `/library/favorite/:id` → Collections / Favorites，收藏集合待核
+- [ ] `mod-page` — `/mod/:modId/page/:page` → ModPage
+- [ ] `mod-collection` — `/mod/:modId/:kind(playlist|album|artist|section)/:id` → ModCollection
+- [ ] `debug` — `/debug` → Debug，操作待补
+
+## 设置分区 · useSettingsSections.ts（20）
+
+- [ ] `settings/accounts` — Tab::Accounts/Local
+- [ ] `settings/backup` — Tab::Backup
+- [ ] `settings/listen_together` — Tab::Together
+- [ ] `settings/general` — Tab::General
+- [ ] `settings/home` — Tab::Home
+- [ ] `settings/shortcuts` — Tab::Keys
+- [ ] `settings/mods` — Tab::Mods
+- [ ] `settings/appearance` — Tab::Appearance
+- [ ] `settings/now_playing` — Tab::Player
+- [ ] `settings/lyrics` — Tab::Lyrics
+- [ ] `settings/desktop_lyrics` — Tab::Desktop
+- [ ] `settings/playback` — Tab::Playback
+- [ ] `settings/quality` — Tab::Quality
+- [ ] `settings/audio` — Tab::Audio
+- [ ] `settings/audio_effects` — Tab::Playback/Audio/Vocal
+- [ ] `settings/downloads` — Tab::Downloads
+- [ ] `settings/storage` — Tab::Storage
+- [ ] `settings/network` — Tab::Network
+- [ ] `settings/performance` — Tab::Performance
+- [ ] `settings/about` — Tab::About
+
+## 设置控件 · setting-title（170，动态子选项随所在控件验收）
+
+- [ ] `SettingsView/settings.language` — `src/views/SettingsView.vue:270`
+- [ ] `SettingsView/settings.default_screen` — `src/views/SettingsView.vue:282`
+- [ ] `SettingsView/settings.close_to_tray` — `src/views/SettingsView.vue:292`
+- [ ] `SettingsView/settings.lightweight_mode` — `src/views/SettingsView.vue:300`
+- [ ] `SettingsView/settings.autostart` — `src/views/SettingsView.vue:312`
+- [ ] `SettingsView/settings.autostart_to_tray` — `src/views/SettingsView.vue:320`
+- [ ] `SettingsView/settings.explore_search_history` — `src/views/SettingsView.vue:340`
+- [ ] `SettingsView/settings.internationalization` — `src/views/SettingsView.vue:348`
+- [ ] `SettingsView/settings.ui_scale` — `src/views/SettingsView.vue:387`
+- [ ] `SettingsView/settings.app_font` — `src/views/SettingsView.vue:414`
+- [ ] `SettingsView/settings.background_image` — `src/views/SettingsView.vue:426`
+- [ ] `SettingsView/settings.bg_blur` — `src/views/SettingsView.vue:437`
+- [ ] `SettingsView/settings.bg_opacity` — `src/views/SettingsView.vue:453`
+- [ ] `SettingsView/settings.bg_dim` — `src/views/SettingsView.vue:470`
+- [ ] `SettingsView/settings.enhanced_advanced_blur` — `src/views/SettingsView.vue:490`
+- [ ] `SettingsView/settings.enhanced_advanced_blur_radius` — `src/views/SettingsView.vue:499`
+- [ ] `SettingsView/settings.cover_style` — `src/views/SettingsView.vue:524`
+- [ ] `SettingsView/settings.cover_badge` — `src/views/SettingsView.vue:533`
+- [ ] `SettingsView/settings.np_title` — `src/views/SettingsView.vue:543`
+- [ ] `SettingsView/settings.np_toolbar` — `src/views/SettingsView.vue:551`
+- [ ] `SettingsView/settings.quality_switch` — `src/views/SettingsView.vue:559`
+- [ ] `SettingsView/settings.` — `src/views/SettingsView.vue:569`
+- [ ] `SettingsView/settings.dynamic_bg` — `src/views/SettingsView.vue:579`
+- [ ] `SettingsView/settings.audio_reactive` — `src/views/SettingsView.vue:597`
+- [ ] `SettingsView/settings.cover_blur` — `src/views/SettingsView.vue:606`
+- [ ] `SettingsView/settings.blur_amount` — `src/views/SettingsView.vue:614`
+- [ ] `SettingsView/settings.bg_darken` — `src/views/SettingsView.vue:631`
+- [ ] `SettingsView/settings.fade_in` — `src/views/SettingsView.vue:660`
+- [ ] `SettingsView/settings.fade_in_duration` — `src/views/SettingsView.vue:668`
+- [ ] `SettingsView/settings.fade_out_duration` — `src/views/SettingsView.vue:684`
+- [ ] `SettingsView/settings.crossfade_next` — `src/views/SettingsView.vue:704`
+- [ ] `SettingsView/settings.crossfade_in_duration` — `src/views/SettingsView.vue:712`
+- [ ] `SettingsView/settings.crossfade_out_duration` — `src/views/SettingsView.vue:728`
+- [ ] `SettingsView/settings.double_click_play` — `src/views/SettingsView.vue:748`
+- [ ] `SettingsView/settings.prev_restarts_track` — `src/views/SettingsView.vue:756`
+- [ ] `SettingsView/settings.keep_progress` — `src/views/SettingsView.vue:766`
+- [ ] `SettingsView/settings.remember_long_form_progress` — `src/views/SettingsView.vue:774`
+- [ ] `SettingsView/settings.keep_mode` — `src/views/SettingsView.vue:782`
+- [ ] `SettingsView/settings.bili_sponsor_block` — `src/views/SettingsView.vue:792`
+- [ ] `SettingsView/settings.track_mood` — `src/views/SettingsView.vue:800`
+- [ ] `SettingsView/settings.track_insight_source` — `src/views/SettingsView.vue:808`
+- [ ] `SettingsView/settings.netease_quality` — `src/views/SettingsView.vue:823`
+- [ ] `SettingsView/settings.youtube_quality` — `src/views/SettingsView.vue:832`
+- [ ] `SettingsView/settings.bili_quality` — `src/views/SettingsView.vue:841`
+- [ ] `SettingsView/settings.youtube_playback_source` — `src/views/SettingsView.vue:853`
+- [ ] `SettingsView/settings.netease_local_source_fallback` — `src/views/SettingsView.vue:865`
+- [ ] `SettingsView/settings.netease_auto_source_switch` — `src/views/SettingsView.vue:876`
+- [ ] `SettingsView/settings.audio_output` — `src/views/SettingsView.vue:891`
+- [ ] `SettingsView/settings.audio_exclusive` — `src/views/SettingsView.vue:901`
+- [ ] `SettingsView/settings.normalize` — `src/views/SettingsView.vue:914`
+- [ ] `SettingsView/settings.volume_balance` — `src/views/SettingsView.vue:922`
+- [ ] `SettingsView/settings.multichannel_drc` — `src/views/SettingsView.vue:940`
+- [ ] `SettingsView/动态标题:965` — `src/views/SettingsView.vue:965`
+- [ ] `SettingsView/settings.sync_frequency` — `src/views/SettingsView.vue:1040`
+- [ ] `SettingsView/settings.github_sync` — `src/views/SettingsView.vue:1060`
+- [ ] `SettingsView/settings.github_sync#2` — `src/views/SettingsView.vue:1071`
+- [ ] `SettingsView/settings.auto_sync` — `src/views/SettingsView.vue:1081`
+- [ ] `SettingsView/settings.sync_now` — `src/views/SettingsView.vue:1091`
+- [ ] `SettingsView/settings.silent_failures` — `src/views/SettingsView.vue:1105`
+- [ ] `SettingsView/settings.webdav_sync` — `src/views/SettingsView.vue:1123`
+- [ ] `SettingsView/settings.auto_sync#2` — `src/views/SettingsView.vue:1142`
+- [ ] `SettingsView/settings.export_playlist` — `src/views/SettingsView.vue:1153`
+- [ ] `SettingsView/settings.import_playlist` — `src/views/SettingsView.vue:1161`
+- [ ] `SettingsView/settings.export_config` — `src/views/SettingsView.vue:1169`
+- [ ] `SettingsView/settings.import_config` — `src/views/SettingsView.vue:1177`
+- [ ] `SettingsView/listen_together.server_url` — `src/views/SettingsView.vue:1192`
+- [ ] `SettingsView/listen_together.nickname` — `src/views/SettingsView.vue:1206`
+- [ ] `SettingsView/listen_together.allow_member_control` — `src/views/SettingsView.vue:1224`
+- [ ] `SettingsView/listen_together.auto_pause_on_change` — `src/views/SettingsView.vue:1234`
+- [ ] `SettingsView/listen_together.share_audio_links` — `src/views/SettingsView.vue:1244`
+- [ ] `SettingsView/listen_together.reset_identity` — `src/views/SettingsView.vue:1254`
+- [ ] `SettingsView/download.active_tasks` — `src/views/SettingsView.vue:1276`
+- [ ] `SettingsView/动态标题:1290` — `src/views/SettingsView.vue:1290`
+- [ ] `SettingsView/settings.go_to_downloads` — `src/views/SettingsView.vue:1318`
+- [ ] `SettingsView/settings.download_parallelism` — `src/views/SettingsView.vue:1331`
+- [ ] `SettingsView/settings.download_metadata` — `src/views/SettingsView.vue:1348`
+- [ ] `SettingsView/settings.download_embed_lyrics` — `src/views/SettingsView.vue:1356`
+- [ ] `SettingsView/settings.download_follow_playback_quality` — `src/views/SettingsView.vue:1364`
+- [ ] `SettingsView/settings.netease_quality#2` — `src/views/SettingsView.vue:1371`
+- [ ] `SettingsView/settings.youtube_quality#2` — `src/views/SettingsView.vue:1375`
+- [ ] `SettingsView/settings.bili_quality#2` — `src/views/SettingsView.vue:1379`
+- [ ] `SettingsView/settings.download_format` — `src/views/SettingsView.vue:1387`
+- [ ] `SettingsView/settings.download_dir` — `src/views/SettingsView.vue:1395`
+- [ ] `SettingsView/settings.cache_limit` — `src/views/SettingsView.vue:1411`
+- [ ] `SettingsView/settings.storage_usage_title` — `src/views/SettingsView.vue:1436`
+- [ ] `SettingsView/settings.custom_proxy` — `src/views/SettingsView.vue:1448`
+- [ ] `SettingsView/settings.bypass_proxy` — `src/views/SettingsView.vue:1456`
+- [ ] `SettingsView/settings.dns_over_https` — `src/views/SettingsView.vue:1467`
+- [ ] `SettingsView/settings.low_performance_mode` — `src/views/SettingsView.vue:1480`
+- [ ] `SettingsView/settings.log_to_file` — `src/views/SettingsView.vue:1492`
+- [ ] `SettingsView/settings.log_level` — `src/views/SettingsView.vue:1500`
+- [ ] `SettingsView/settings.open_log_dir` — `src/views/SettingsView.vue:1510`
+- [ ] `SettingsView/settings.build_uuid` — `src/views/SettingsView.vue:1551`
+- [ ] `SettingsView/settings.build_time` — `src/views/SettingsView.vue:1563`
+- [ ] `SettingsView/settings.software_update` — `src/views/SettingsView.vue:1574`
+- [ ] `SettingsView/settings.auto_check_updates` — `src/views/SettingsView.vue:1587`
+- [ ] `SettingsView/settings.github` — `src/views/SettingsView.vue:1597`
+- [ ] `SettingsView/settings.ffmpeg_component` — `src/views/SettingsView.vue:1610`
+- [ ] `PlayHistorySyncSettings/动态标题:56` — `src/components/settings/accounts/PlayHistorySyncSettings.vue:56`
+- [ ] `ServerAccountSettings/动态标题:49` — `src/components/settings/accounts/ServerAccountSettings.vue:49`
+- [ ] `ServerAccountSettings/server.add` — `src/components/settings/accounts/ServerAccountSettings.vue:62`
+- [ ] `AppIconSetting/settings.app_icon` — `src/components/settings/appearance/AppIconSetting.vue:24`
+- [ ] `HomeLayoutSetting/settings.home_layout` — `src/components/settings/appearance/HomeLayoutSetting.vue:13`
+- [ ] `ThemeAppearanceSettings/settings.theme_mode` — `src/components/settings/appearance/ThemeAppearanceSettings.vue:101`
+- [ ] `ThemeAppearanceSettings/settings.accent_color` — `src/components/settings/appearance/ThemeAppearanceSettings.vue:116`
+- [ ] `ThemeAppearanceSettings/settings.background_tint` — `src/components/settings/appearance/ThemeAppearanceSettings.vue:143`
+- [ ] `ThemeAppearanceSettings/settings.text_size` — `src/components/settings/appearance/ThemeAppearanceSettings.vue:194`
+- [ ] `AudioEffectsSettings/dsp.enabled` — `src/components/settings/AudioEffectsSettings.vue:205`
+- [ ] `AudioEffectsSettings/dsp.preset_section` — `src/components/settings/AudioEffectsSettings.vue:211`
+- [ ] `AudioEffectsSettings/dsp.transfer.title` — `src/components/settings/AudioEffectsSettings.vue:239`
+- [ ] `AudioEffectsSettings/dsp.adjustment_mode` — `src/components/settings/AudioEffectsSettings.vue:259`
+- [ ] `AudioEffectsSettings/dsp.graphic_eq` — `src/components/settings/AudioEffectsSettings.vue:292`
+- [ ] `AudioEffectsSettings/dsp.graphic_bands` — `src/components/settings/AudioEffectsSettings.vue:295`
+- [ ] `AudioEffectsSettings/dsp.parametric_eq` — `src/components/settings/AudioEffectsSettings.vue:301`
+- [ ] `AudioEffectsSettings/dsp.autoeq` — `src/components/settings/AudioEffectsSettings.vue:305`
+- [ ] `AudioEffectsSettings/动态标题:321` — `src/components/settings/AudioEffectsSettings.vue:321`
+- [ ] `AudioEffectsSettings/动态标题:325` — `src/components/settings/AudioEffectsSettings.vue:325`
+- [ ] `AudioEffectsSettings/dsp.speaker_section` — `src/components/settings/AudioEffectsSettings.vue:345`
+- [ ] `AudioEffectsSettings/dsp.speaker_size` — `src/components/settings/AudioEffectsSettings.vue:348`
+- [ ] `AudioEffectsSettings/player.vinyl_effect` — `src/components/settings/AudioEffectsSettings.vue:368`
+- [ ] `AudioEffectsSettings/dsp.per_output` — `src/components/settings/AudioEffectsSettings.vue:391`
+- [ ] `AudioEffectsSettings/dsp.auto_headroom` — `src/components/settings/AudioEffectsSettings.vue:393`
+- [ ] `AudioEffectsSettings/dsp.quality` — `src/components/settings/AudioEffectsSettings.vue:395`
+- [ ] `AudioEffectsSettings/dsp.runtime` — `src/components/settings/AudioEffectsSettings.vue:397`
+- [ ] `AudioEffectsSettings/player.reset_effects` — `src/components/settings/AudioEffectsSettings.vue:407`
+- [ ] `CacheLocationSetting/settings.cache_location` — `src/components/settings/CacheLocationSetting.vue:111`
+- [ ] `YouTubeContentSettings/settings.youtube_content_language` — `src/components/settings/content/YouTubeContentSettings.vue:52`
+- [ ] `YouTubeContentSettings/settings.youtube_content_country` — `src/components/settings/content/YouTubeContentSettings.vue:60`
+- [ ] `YouTubeContentSettings/settings.youtube_content_hide_explicit` — `src/components/settings/content/YouTubeContentSettings.vue:68`
+- [ ] `YouTubeContentSettings/settings.youtube_content_hide_videos` — `src/components/settings/content/YouTubeContentSettings.vue:78`
+- [ ] `DspEqEditor/动态标题:139` — `src/components/settings/DspEqEditor.vue:139`
+- [ ] `DspNumberControl/动态标题:45` — `src/components/settings/DspNumberControl.vue:45`
+- [ ] `LyricsSettingsPanels/settings.lyric_font_size` — `src/components/settings/LyricsSettingsPanels.vue:78`
+- [ ] `LyricsSettingsPanels/settings.lyric_translation_size` — `src/components/settings/LyricsSettingsPanels.vue:98`
+- [ ] `LyricsSettingsPanels/settings.lyric_font` — `src/components/settings/LyricsSettingsPanels.vue:121`
+- [ ] `LyricsSettingsPanels/settings.show_translation` — `src/components/settings/LyricsSettingsPanels.vue:131`
+- [ ] `LyricsSettingsPanels/settings.show_romanization` — `src/components/settings/LyricsSettingsPanels.vue:140`
+- [ ] `LyricsSettingsPanels/settings.default_lyric_source` — `src/components/settings/LyricsSettingsPanels.vue:150`
+- [ ] `LyricsSettingsPanels/settings.prefer_word_timed_lyrics` — `src/components/settings/LyricsSettingsPanels.vue:162`
+- [ ] `LyricsSettingsPanels/settings.advanced_lyrics` — `src/components/settings/LyricsSettingsPanels.vue:176`
+- [ ] `LyricsSettingsPanels/settings.lyric_emphasis_threshold` — `src/components/settings/LyricsSettingsPanels.vue:185`
+- [ ] `LyricsSettingsPanels/settings.lyric_blur` — `src/components/settings/LyricsSettingsPanels.vue:208`
+- [ ] `LyricsSettingsPanels/settings.blur_strength` — `src/components/settings/LyricsSettingsPanels.vue:217`
+- [ ] `LyricsSettingsPanels/动态标题:238` — `src/components/settings/LyricsSettingsPanels.vue:238`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.open` — `src/components/settings/LyricsSettingsPanels.vue:282`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.menu_bar` — `src/components/settings/LyricsSettingsPanels.vue:299`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.theme` — `src/components/settings/LyricsSettingsPanels.vue:320`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.layout` — `src/components/settings/LyricsSettingsPanels.vue:338`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.align` — `src/components/settings/LyricsSettingsPanels.vue:348`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.karaoke` — `src/components/settings/LyricsSettingsPanels.vue:357`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.secondary` — `src/components/settings/LyricsSettingsPanels.vue:366`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.font` — `src/components/settings/LyricsSettingsPanels.vue:374`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.font_size` — `src/components/settings/LyricsSettingsPanels.vue:392`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.max_width` — `src/components/settings/LyricsSettingsPanels.vue:401`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.font_weight` — `src/components/settings/LyricsSettingsPanels.vue:409`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.letter_spacing` — `src/components/settings/LyricsSettingsPanels.vue:416`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.secondary_size` — `src/components/settings/LyricsSettingsPanels.vue:425`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.stroke` — `src/components/settings/LyricsSettingsPanels.vue:454`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.stroke_width` — `src/components/settings/LyricsSettingsPanels.vue:462`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.shadow` — `src/components/settings/LyricsSettingsPanels.vue:471`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.shadow_blur` — `src/components/settings/LyricsSettingsPanels.vue:479`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.glow` — `src/components/settings/LyricsSettingsPanels.vue:488`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.opacity` — `src/components/settings/LyricsSettingsPanels.vue:494`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.background` — `src/components/settings/LyricsSettingsPanels.vue:502`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.background_opacity` — `src/components/settings/LyricsSettingsPanels.vue:512`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.show_track_info` — `src/components/settings/LyricsSettingsPanels.vue:521`
+- [ ] `LyricsSettingsPanels/desktop_lyrics.reset` — `src/components/settings/LyricsSettingsPanels.vue:527`
+- [ ] `KaraokeSetting/karaoke.title` — `src/components/settings/neural/KaraokeSetting.vue:26`
+- [ ] `WordAlignmentSetting/word_alignment.title` — `src/components/settings/neural/WordAlignmentSetting.vue:16`
+- [ ] `ShortcutSettings/shortcuts.global_enable` — `src/components/settings/ShortcutSettings.vue:167`
+
+## 宿主 · broker/table.rs（75）
+
+- [ ] `ui.toast` — 待核 · `src/shell/mods/native.rs:550`
+- [ ] `ui.snackbar` — 仅状态提示，返回 dismissed · `src/shell/mods/native.rs:550`
+- [ ] `ui.show` — 歌词、封面均打开播放页 · `src/shell/mods/native.rs:529`
+- [ ] `ui.dialog` — 待核 · `src/shell/mods/native.rs:129`
+- [ ] `ui.copy` — 待核 · `src/shell/mods/native.rs:551`
+- [ ] `ui.share` — 仅剪贴板 · `src/shell/mods/native.rs:551`
+- [ ] `ui.open` — 待核 · `src/shell/mods/native.rs:105`
+- [ ] `ui.openPage` — 待核 · `src/shell/mods/native.rs:549`
+- [ ] `page.show` — 待核 · `src/shell/mods/native.rs:549`
+- [ ] `page.update` — 待核 · `src/shell/mods/native.rs:549`
+- [ ] `page.back` — 待核 · `src/shell/mods/native.rs:549`
+- [ ] `ui.homeSections` — 当前布局顺序与可见性：play 回归 · `src/shell/mods/native.rs:554`
+- [ ] `player.current` — 待核 · `src/shell/mods/native.rs:552`
+- [ ] `player.queue` — 待核 · `src/shell/mods/native.rs:552`
+- [ ] `player.lyrics` — 待核 · `src/shell/mods/native.rs:552`
+- [ ] `player.play` — 待核 · `src/shell/mods/native.rs:564`
+- [ ] `player.pause` — 待核 · `src/shell/mods/native.rs:564`
+- [ ] `player.toggle` — 待核 · `src/shell/mods/native.rs:565`
+- [ ] `player.next` — 待核 · `src/shell/mods/native.rs:565`
+- [ ] `player.previous` — 待核 · `src/shell/mods/native.rs:565`
+- [ ] `player.seek` — 待核 · `src/shell/mods/native.rs:565`
+- [ ] `player.repeat` — 待核 · `src/shell/mods/native.rs:563`
+- [ ] `player.shuffle` — 待核 · `src/shell/mods/native.rs:563`
+- [ ] `player.speed` — 待核 · `src/shell/mods/native.rs:563`
+- [ ] `player.playSongs` — 待核 · `src/shell/mods/native.rs:564`
+- [ ] `player.enqueue` — 待核 · `src/shell/mods/native.rs:564`
+- [ ] `player.skipTo` — 待核 · `src/shell/mods/native.rs:563`
+- [ ] `player.startRadio` — 待核 · `src/shell/mods/native.rs:512`
+- [ ] `player.stopRadio` — 待核 · `src/shell/mods/native/radio.rs:55`
+- [ ] `player.radio` — 待核 · `src/shell/mods/native/radio.rs:48`
+- [ ] `player.volume` — 待核 · `src/shell/mods/native.rs:555`
+- [ ] `player.setVolume` — 待核 · `src/shell/mods/native.rs:555`
+- [ ] `library.playlists` — 待核 · `src/shell/mods/native.rs:556`
+- [ ] `library.songs` — 待核 · `src/shell/mods/native.rs:556`
+- [ ] `library.isFavorite` — 待核 · `src/shell/mods/native.rs:556`
+- [ ] `library.saved` — 待核 · `src/shell/mods/native/saved.rs:87`
+- [ ] `library.isSaved` — 待核 · `src/shell/mods/native/saved.rs:127`
+- [ ] `library.savedSongs` — 待核 · `src/shell/mods/native/saved.rs:128`
+- [ ] `library.setFavorite` — 待核 · `src/shell/mods/native.rs:562`
+- [ ] `library.create` — 待核 · `src/shell/mods/native.rs:557`
+- [ ] `library.add` — 待核 · `src/shell/mods/native.rs:558`
+- [ ] `library.remove` — 待核 · `src/shell/mods/native.rs:559`
+- [ ] `library.rename` — 待核 · `src/shell/mods/native.rs:561`
+- [ ] `library.reorder` — 待核 · `src/shell/mods/native.rs:560`
+- [ ] `library.save` — 待核 · `src/shell/mods/native/platform.rs:174`
+- [ ] `library.unsave` — 待核 · `src/shell/mods/native/saved.rs:76`
+- [ ] `library.delete` — 待核 · `src/shell/mods/native.rs:117`
+- [ ] `songs.closest` — 离线 Vue 样例对照：match-check.mjs · `src/shell/mods/native.rs:438`
+- [ ] `platform.list` — 待核 · `src/shell/mods/native/platform.rs:100`
+- [ ] `platform.offers` — 待核 · `src/shell/mods/native/platform.rs:114`
+- [ ] `platform.playlists` — 待核 · `src/shell/mods/native/platform.rs:206`
+- [ ] `platform.songs` — 待核 · `src/shell/mods/native/platform.rs:157`
+- [ ] `platform.search` — 待核 · `src/shell/mods/native/platform.rs:152`
+- [ ] `platform.match` — 需实测登录后跨源搜索及第二次检索 · `src/shell/mods/native/platform.rs:121`
+- [ ] `platform.collections` — 待核 · `src/shell/mods/native/platform.rs:207`
+- [ ] `platform.tracks` — 待核 · `src/shell/mods/native/platform.rs:208`
+- [ ] `platform.songsOf` — 待核 · `src/shell/mods/native/platform.rs:164`
+- [ ] `platform.song` — 待核 · `src/shell/mods/native/platform.rs:164`
+- [ ] `platform.lyrics` — 待核 · `src/shell/mods/native/platform.rs:164`
+- [ ] `platform.create` — 未实现：仅权限分类 · `src/shell/mods/native/platform.rs:462`
+- [ ] `platform.add` — 受限：网易云 · `src/shell/mods/native/platform.rs:313`
+- [ ] `platform.remove` — 受限：仅取消喜欢 · `src/shell/mods/native/platform.rs:314`
+- [ ] `platform.setLiked` — 受限：网易云 · `src/shell/mods/native/platform.rs:315`
+- [ ] `history.summary` — 待核 · `src/shell/mods/native/journal.rs:190`
+- [ ] `history.records` — 待核 · `src/shell/mods/native/journal.rs:140`
+- [ ] `history.songs` — 待核 · `src/shell/mods/native/journal.rs:199`
+- [ ] `history.artists` — 待核 · `src/shell/mods/native/journal.rs:197`
+- [ ] `history.albums` — 待核 · `src/shell/mods/native/journal.rs:198`
+- [ ] `history.days` — 待核 · `src/shell/mods/native/journal.rs:196`
+- [ ] `history.of` — 待核 · `src/shell/mods/native/journal.rs:150`
+- [ ] `downloads.list` — 待核 · `src/shell/mods/native/library_io.rs:172`
+- [ ] `downloads.has` — 待核 · `src/shell/mods/native/library_io.rs:211`
+- [ ] `downloads.start` — 待核 · `src/shell/mods/native/library_io.rs:161`
+- [ ] `downloads.delete` — 待核 · `src/shell/mods/native/library_io.rs:161`
+- [ ] `audio.listenState` — PCM 分析、前后台与授权：play 回归 · `src/shell/mods/native.rs:553`

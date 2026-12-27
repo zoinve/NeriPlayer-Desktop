@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   saturateOffset?: number
   /** 暂停时律动和调色过渡收敛后停表，画面停在最后一帧 */
   playing?: boolean
+  /** Limit only WebGL draws, leaving lyrics and waveform on the shared clock. */
+  maxFps?: number
   /** Low performance mode: no quality adaptation, pinned to the lowest internal
    * resolution tier (the shared frame loop caps the frame rate) */
   lowPerformance?: boolean
@@ -29,6 +31,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   speed: 1,
   playing: true,
+  maxFps: 60,
   lowPerformance: false,
   suspended: false,
   musicLevel: 0,
@@ -344,7 +347,7 @@ function render(nowMs = performance.now()) {
 
   // 每档都遵守渲染预算，避免高刷屏重复绘制；累积截止时间保留余量，避免 144Hz 被量化成 48fps
   // 留 2ms 余量吸收 vsync 抖动，否则 30fps 档会被量化成 20fps
-  const qualityFps = QUALITY_FPS_TIERS[fpsTier]
+  const qualityFps = Math.min(QUALITY_FPS_TIERS[fpsTier], props.maxFps)
   const qualityIntervalMs = 1000 / qualityFps
   if (nowMs < nextRenderAt - 2) {
     animFrame = scheduleFrame(render)

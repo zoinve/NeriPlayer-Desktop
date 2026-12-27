@@ -210,7 +210,7 @@ fn looks_like_search_stat_text(text: &str) -> bool {
             .any(|token| normalized.contains(token))
 }
 
-fn parse_row(renderer: &Value) -> Option<YtSearchResult> {
+pub(super) fn parse_row(renderer: &Value) -> Option<YtSearchResult> {
     let title = text(column(renderer, 0));
     if title.trim().is_empty() {
         return None;

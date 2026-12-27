@@ -369,7 +369,12 @@ impl PcmTaps {
         self.analysis.push(frame[0]);
         if self.analysis.len() >= ANALYSIS_FRAME_SIZE {
             let result = self.analyzer.analyze_frame(&self.analysis);
-            SharedAudioLevel::try_update(&self.shared_level, result.level, result.beat_impulse);
+            SharedAudioLevel::publish(
+                &self.shared_level,
+                result.level,
+                result.beat_impulse,
+                &self.analysis,
+            );
             self.analysis.clear();
         }
     }

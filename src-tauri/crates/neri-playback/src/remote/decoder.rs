@@ -18,6 +18,22 @@ pub struct SourceAudioInfo {
 }
 
 impl SourceAudioInfo {
+    pub fn codec(&self) -> Option<&str> {
+        self.codec.as_deref()
+    }
+    pub fn bitrate_kbps(&self) -> Option<u32> {
+        self.bitrate
+    }
+    pub fn sample_rate_hz(&self) -> Option<u32> {
+        self.sample_rate_hz
+    }
+    pub fn channel_count(&self) -> Option<u16> {
+        self.channel_count
+    }
+    pub fn bit_depth(&self) -> Option<u32> {
+        self.bit_depth
+    }
+
     pub(crate) fn from_parts(
         sample_rate_hz: Option<u32>,
         channel_count: Option<u16>,

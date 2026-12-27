@@ -10,6 +10,7 @@ import type {
   LyricWord as PlayerLyricWord,
 } from '@/stores/player'
 import { cancelFrame, scheduleFrame } from '@/utils/frameLoop'
+import { isLinuxPlatform } from '@/modules/shortcuts/platform'
 import { useSettingsStore } from '@/stores/settings'
 import { useI18n } from 'vue-i18n'
 import { afterPageLeaves } from '@/modules/layout/afterPageLeaves'
@@ -148,8 +149,9 @@ function toggleTranslation() {
   translationNotice.value = settings.showTranslation && !currentTranslation.value
 }
 
-watch([currentLineIndex, () => props.lyrics], () => {
-  translationNotice.value = false
+// 只在缺译提示显示时订阅行号，避免平时每次播放时钟更新都二分查找歌词。
+watch([() => translationNotice.value ? currentLineIndex.value : null, () => props.lyrics], (_, [previousLine]) => {
+  if (previousLine !== null) translationNotice.value = false
 })
 watch(() => settings.showTranslation, enabled => { if (!enabled) translationNotice.value = false })
 
@@ -343,7 +345,8 @@ function buildAmllLines(): AmllLyricLine[] {
 }
 
 function syncCurrentTime(forceSeek = false): void {
-  if (!lyricPlayer) return
+  // 恢复前台时首帧会强制对时，挂起期间无需继续驱动 AMLL。
+  if (!lyricPlayer || document.hidden || props.suspended) return
   const time = Math.max(0, Math.round(amllTimeMs.value))
   const drift = Math.abs(time - lastSyncedTime)
   if (!forceSeek && drift < 1) return
@@ -371,6 +374,10 @@ function syncPlayState(): void {
 
 function syncLyricOptions(): void {
   if (!lyricPlayer) return
+  // AMLL 会为缓冲区内的每行创建滤镜。保留滚动预加载，避免整屏外的歌词也参与合成。
+  if (isLinuxPlatform) {
+    lyricPlayer.setOverscanPx(settings.lyricBlur && settings.lyricBlurAmount > 0 ? 96 : 300)
+  }
   lyricPlayer.setEnableBlur(settings.lyricBlur)
   lyricPlayer.setBlurAmount(settings.lyricBlurAmount)
   lyricPlayer.setWordFadeWidth(settings.advancedLyrics ? AMLL_WORD_FADE_WIDTH : 0)
@@ -839,6 +846,7 @@ watch(() => props.seekSeq, (seq, oldSeq) => {
       class="lyrics-scroll"
       :class="{
         'lyrics-scroll--ready': isLayoutReady,
+        'lyrics-scroll--no-blur': !settings.lyricBlur || settings.lyricBlurAmount === 0,
       }"
       :style="{
         '--amll-lp-emphasis-threshold-ms': settings.lyricEmphasisThresholdMs,
@@ -901,8 +909,8 @@ watch(() => props.seekSeq, (seq, oldSeq) => {
 @use '@/styles/np-panel.scss' as np;
 
 .lyrics-view {
-  // 页面缩放会缩小 CSS 视口，补回比例以让歌词跟随整页一起缩放
-  --amll-lp-font-size: calc(max(5vh * var(--app-ui-scale, 1), 2.5vw * var(--app-ui-scale, 1), 12px) * var(--lyric-font-scale, 1));
+  // 固定基准字号，随歌词字号设置缩放。
+  --amll-lp-font-size: calc(40px * var(--lyric-font-scale, 1));
   position: relative;
   width: 100%;
   height: 100%;
@@ -1046,6 +1054,12 @@ watch(() => props.seekSeq, (seq, oldSeq) => {
 
 :deep(.amll-lyric-player [class*="interludeDots"]) {
   z-index: 2;
+}
+
+/* AMLL 在关闭模糊后仍写入内联 blur(0px)，WebKitGTK 会继续合成滤镜层。 */
+.lyrics-scroll--no-blur :deep(.amll-lyric-player *),
+.lyrics-scroll :deep(.amll-lyric-player [style*="blur(0px)"]) {
+  filter: none !important;
 }
 
 .lyrics-scroll:not(.lyrics-scroll--ready) :deep(.amll-lyric-player) {

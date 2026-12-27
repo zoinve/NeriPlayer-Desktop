@@ -47,6 +47,9 @@ export function claimHomeFeedCursor(next: YoutubeHomeCursor | null, requested: S
 }
 
 export interface PlaylistInfo {
+  ownerId?: string
+  subscribed?: boolean
+  specialType?: number
   id: string | number
   name: string
   coverUrl: string
@@ -162,6 +165,9 @@ export const useRecommendStore = defineStore('recommend', () => {
   // 同一平台同时只发一个请求；登录态变化时代际递增，换账号前发出的请求回来也不写入
   const cloudRequests = new Map<string, Promise<void>>()
   const cloudGenerations = new Map<string, number>()
+  // 歌单增删也会刷新 cloudGeneration，不能用它判断红心请求是否仍属于当前账号。
+  let neteaseAccountGeneration = 0
+  let pendingLikeChanges: Map<number, boolean> | null = null
   // 本次启动已向平台确认过的列表：缓存先顶上，每次启动后第一次用到时在后台刷新一次
   const revalidatedCloudLists = new Set<string>()
   // 有页面在等结果的请求；只有后台预取在等时失败不弹提示，页面上的状态照样会显示失败
@@ -218,9 +224,13 @@ export const useRecommendStore = defineStore('recommend', () => {
     delete status[platform]
     userPlaylistsStatus.value = status
     if (platform === 'netease') {
+      neteaseAccountGeneration++
+      pendingLikeChanges = null
       userAlbums.value = []
       forgetCloudList(ALBUMS_KEY)
       userAlbumsStatus.value = { loading: false, error: null }
+      followedArtists.value = []
+      artistRequest++
       likedSongIds.value = new Set()
     } else if (platform === 'youtube') {
       homeFeedRequestGeneration++
@@ -440,6 +450,9 @@ export const useRecommendStore = defineStore('recommend', () => {
       if (platform === 'netease') {
         playlists = asArray(dig(data, 'playlist')).map(p => ({
           ...neteasePlaylistInfo(p, ['coverImgUrl', 'picUrl']),
+          ownerId: String(dig(p, 'userId') ?? dig(p, 'creator', 'userId') ?? ''),
+          subscribed: dig(p, 'subscribed') === true,
+          specialType: Number(dig(p, 'specialType')),
           creator: rawText(dig(p, 'creator', 'nickname') || ''),
         }))
       } else if (platform === 'bilibili') {
@@ -596,20 +609,125 @@ export const useRecommendStore = defineStore('recommend', () => {
 
   /** 获取用户喜欢的歌曲 ID 列表 */
   async function fetchLikedSongIds() {
+    // 拉取期间确认的红心操作优先于列表快照；新请求或换号会替换这个 Map。
+    const changes = new Map<number, boolean>()
+    pendingLikeChanges = changes
     try {
       const data = await invoke<unknown>('get_liked_song_ids')
-      const ids = asArray(dig(data, 'ids')).filter((id): id is number => typeof id === 'number')
-      likedSongIds.value = new Set(ids)
+      if (changes !== pendingLikeChanges) return
+      const ids = new Set(asArray(dig(data, 'ids')).filter((id): id is number => typeof id === 'number'))
+      for (const [id, like] of changes) {
+        if (like) ids.add(id)
+        else ids.delete(id)
+      }
+      likedSongIds.value = ids
     } catch (e) {
       log.error('fetchLikedSongIds:', e)
+    } finally {
+      if (changes === pendingLikeChanges) pendingLikeChanges = null
     }
   }
 
-  /** 喜欢/取消喜欢歌曲 */
+  const followedArtists = ref<{ id: number; name: string; coverUrl: string; trackCount: number }[]>([])
+  let artistRequest = 0
+  async function fetchFollowedArtists() {
+    const request = ++artistRequest
+    const results = new Map<number, typeof followedArtists.value[number]>()
+    try {
+      for (let offset = 0; ; offset += 100) {
+        const page = await invoke<unknown>('netease_get_followed_artists', { offset, limit: 100 })
+        if (request !== artistRequest) return false
+        const before = results.size
+        const list = asArray(dig(page, 'data') ?? dig(page, 'artists'))
+        for (const artist of list) {
+          const id = Number(dig(artist, 'id'))
+          if (id > 0) results.set(id, {
+            id, name: rawText(dig(artist, 'name')),
+            coverUrl: resolveNeteaseCover(dig(artist, 'picUrl'), dig(artist, 'img1v1Url')),
+            trackCount: Number(dig(artist, 'musicSize')) || 0,
+          })
+        }
+        if (list.length < 100 || dig(page, 'hasMore') === false || results.size === before) break
+      }
+      followedArtists.value = [...results.values()]
+      return true
+    } catch (error) {
+      log.error('fetchFollowedArtists:', error)
+      return false
+    }
+  }
+
+
+  async function changeCloudTracks(playlistId: number, songIds: number[], operation: 'add' | 'remove') {
+    const account = neteaseAccountGeneration
+    if (operation === 'add') await invoke('netease_add_songs_to_playlist', { playlistId, songIds })
+    else await invoke('netease_remove_songs_from_playlist', { playlistId, songIds })
+    if (account !== neteaseAccountGeneration) return
+    forgetCloudList('netease')
+    void fetchUserPlaylists('netease')
+  }
+
+  async function setPlaylistSubscribed(playlistId: number, subscribed: boolean) {
+    const generation = cloudGeneration('netease')
+    if (subscribed) await invoke('netease_subscribe_playlist', { playlistId })
+    else await invoke('netease_unsubscribe_playlist', { playlistId })
+    if (generation !== cloudGeneration('netease')) return
+    if (!subscribed) {
+      userPlaylists.value.netease = (userPlaylists.value.netease || [])
+        .filter(item => Number(item.id) !== playlistId)
+      saveCache()
+    }
+    forgetCloudList('netease')
+    void fetchUserPlaylists('netease')
+  }
+
+  async function setArtistFollowed(artistId: number, followed: boolean) {
+    const account = neteaseAccountGeneration
+    if (followed) await invoke('netease_follow_artist', { artistId })
+    else await invoke('netease_unfollow_artist', { artistId })
+    if (account !== neteaseAccountGeneration) return
+    await fetchFollowedArtists()
+  }
+
+  async function createCloudPlaylist(name: string) {
+    const account = neteaseAccountGeneration
+    const result = await invoke<any>('netease_create_playlist', { name })
+    if (account !== neteaseAccountGeneration) return result
+    forgetCloudList('netease')
+    void fetchUserPlaylists('netease')
+    return result
+  }
+
+  async function renameCloudPlaylist(playlistId: number, name: string) {
+    const generation = cloudGeneration('netease')
+    await invoke('netease_rename_playlist', { playlistId, name })
+    if (generation !== cloudGeneration('netease')) return
+    userPlaylists.value.netease = (userPlaylists.value.netease || []).map(item =>
+      Number(item.id) === playlistId ? { ...item, name } : item)
+    saveCache()
+    forgetCloudList('netease')
+    void fetchUserPlaylists('netease')
+  }
+
+  async function deleteCloudPlaylist(playlistId: number) {
+    const generation = cloudGeneration('netease')
+    await invoke('netease_delete_playlist', { playlistId })
+    if (generation !== cloudGeneration('netease')) return
+    userPlaylists.value.netease = (userPlaylists.value.netease || [])
+      .filter(item => Number(item.id) !== playlistId)
+    saveCache()
+    forgetCloudList('netease')
+    void fetchUserPlaylists('netease')
+  }
+
+
   async function toggleLikeSong(songId: number, like: boolean): Promise<boolean> {
+    const account = neteaseAccountGeneration
     try {
       const data = await invoke<unknown>('like_song', { songId, like })
       if (dig(data, 'code') === 200) {
+        if (account !== neteaseAccountGeneration) return true
+        pendingLikeChanges?.set(songId, like)
         if (like) {
           likedSongIds.value.add(songId)
         } else {
@@ -688,6 +806,8 @@ export const useRecommendStore = defineStore('recommend', () => {
     fetchRecommendedPlaylists, fetchRecommendedSongs, fetchUserPlaylists, ensureUserPlaylists,
     fetchHomeSearchRecommendations, clearHomeSearchRecommendations,
     fetchHomeFeed, ensureHomeFeed, retryHomeFeedContinuation, fetchHighQualityPlaylists, fetchHighQualityTags,
+    followedArtists, fetchFollowedArtists, setPlaylistSubscribed, setArtistFollowed,
+    createCloudPlaylist, renameCloudPlaylist, deleteCloudPlaylist, changeCloudTracks,
     fetchLikedSongIds, toggleLikeSong, fetchAlbumDetail, fetchUserAlbums, ensureUserAlbums,
     invalidatePlatform, youtubeCatalogRevision, reloadYouTubeCatalog,
     fetchBiliFavoriteItems, validateAuth,

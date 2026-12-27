@@ -2,9 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import type { LocalPlaylistRecord } from '@/stores/localPlaylists'
+import type { PlaylistInfo } from '@/stores/recommend'
 
-const local = vi.hoisted(() => ({ store: null as unknown as { playlists: LocalPlaylistRecord[] } }))
+const cloud = vi.hoisted(() => ({
+  auth: null as unknown as { netease: { loggedIn: boolean } },
+  store: null as unknown as {
+    userPlaylists: { netease: PlaylistInfo[] }
+    userPlaylistsStatus: Record<string, unknown>
+    ensureUserPlaylists: (platform: string) => void
+  },
+}))
 const look = vi.hoisted(() => ({ store: null as unknown as { appearance: { icons: Record<string, unknown> } } }))
 vi.mock('@/stores/mods/look', async () => {
   const { reactive } = await import('vue')
@@ -13,10 +20,15 @@ vi.mock('@/stores/mods/look', async () => {
 })
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/stores/settings', () => ({ useSettingsStore: () => ({ devModeEnabled: false }) }))
-vi.mock('@/stores/localPlaylists', async () => {
+vi.mock('@/stores/auth', async () => {
   const { reactive } = await import('vue')
-  local.store = reactive({ playlists: [], failed: false, loading: false, start: async () => {} })
-  return { useLocalPlaylistsStore: () => local.store }
+  cloud.auth = reactive({ statusChecked: true, netease: { loggedIn: true } })
+  return { useAuthStore: () => cloud.auth }
+})
+vi.mock('@/stores/recommend', async () => {
+  const { reactive } = await import('vue')
+  cloud.store = reactive({ userPlaylists: { netease: [] }, userPlaylistsStatus: {}, ensureUserPlaylists: vi.fn() })
+  return { useRecommendStore: () => cloud.store }
 })
 vi.mock('@/components/BilibiliCoverImage.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/CollectionContextMenu.vue', () => ({ default: { render: () => null } }))
@@ -26,13 +38,15 @@ vi.mock('@/components/ui/GlidePill.vue', () => ({
 
 const { default: SideNav } = await import('../SideNav.vue')
 
-const playlist = (id: string, name: string): LocalPlaylistRecord => ({ id, name, track_count: 1, cover_url: null })
+const playlist = (id: string, name: string): PlaylistInfo => ({ id, name, trackCount: 1, coverUrl: '' })
 
 describe('side navigation playlists', () => {
   let app: App
   let router: Router
 
   beforeEach(async () => {
+    cloud.auth.netease.loggedIn = true
+    cloud.store.userPlaylists.netease = []
     const saved = new Map<string, string>()
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) })
     const page = defineComponent({ render: () => h('div') })
@@ -40,7 +54,7 @@ describe('side navigation playlists', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', name: 'home', component: page },
-        { path: '/local-playlist/:id', name: 'local-playlist', component: page, meta: { section: 'library' } },
+        { path: '/playlist/netease/:id', name: 'netease-playlist', component: page, meta: { section: 'library' } },
         { path: '/:rest(.*)', component: page },
       ],
     })
@@ -60,8 +74,8 @@ describe('side navigation playlists', () => {
   const title = () => document.querySelector<HTMLButtonElement>('.nav-section-title')!
   const rows = () => [...document.querySelectorAll<HTMLAnchorElement>('.sidebar-playlist')]
   const current = () => rows().filter(row => row.getAttribute('aria-current')).map(row => row.title)
-  async function list(...playlists: LocalPlaylistRecord[]) {
-    local.store.playlists = playlists
+  async function list(...playlists: PlaylistInfo[]) {
+    cloud.store.userPlaylists.netease = playlists
     await nextTick()
   }
   async function open(index: number) {
@@ -69,11 +83,20 @@ describe('side navigation playlists', () => {
     await vi.waitFor(() => expect(current()).toEqual([rows()[index].title]))
   }
 
-  it('lists local playlists and marks the open one', async () => {
-    await list(playlist('-1001', '我喜欢的音乐'), playlist('5', 'Road trip'))
-    expect(rows().map(row => row.title)).toEqual(['library.liked_songs', 'Road trip'])
+  it('lists NetEase playlists and marks the open one', async () => {
+    await list(playlist('1', '我喜欢的音乐'), playlist('5', 'Road trip'))
+    expect(rows().map(row => row.title)).toEqual(['我喜欢的音乐', 'Road trip'])
     await open(1)
-    expect(router.currentRoute.value.path).toBe('/local-playlist/5')
+    expect(router.currentRoute.value.path).toBe('/playlist/netease/5')
+  })
+
+  it('hides cached playlists immediately on logout', async () => {
+    await list(playlist('1', 'Private'))
+    expect(rows()).toHaveLength(1)
+    cloud.auth.netease.loggedIn = false
+    await nextTick()
+    expect(rows()).toHaveLength(0)
+    expect(document.querySelector('.sidebar-retry')?.textContent).toContain('library.netease_cloud_login_required')
   })
 
   it('draws the icons of a mod until it is turned off', async () => {

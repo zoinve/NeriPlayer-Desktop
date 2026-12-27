@@ -30,6 +30,7 @@ vi.mock('@/modules/shortcuts/platform', async importOriginal => ({
 const tauri = vi.hoisted(() => ({
   invoked: [] as { command: string; args: unknown }[],
   registered: [] as string[],
+  callbacks: new Map<string, (event: { state: string }) => void>(),
   listeners: new Map<string, (event: { payload: string }) => void>(),
   failInvoke: false,
 }))
@@ -48,8 +49,11 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }))
 vi.mock('@tauri-apps/plugin-global-shortcut', () => ({
-  register: async (accelerator: string) => { tauri.registered.push(accelerator) },
-  unregisterAll: async () => {},
+  register: async (accelerator: string, callback: (event: { state: string }) => void) => {
+    tauri.registered.push(accelerator)
+    tauri.callbacks.set(accelerator, callback)
+  },
+  unregisterAll: async () => { tauri.callbacks.clear() },
 }))
 vi.mock('@/utils/logger', () => ({ createLogger: () => ({ trace() {}, debug() {}, info() {}, warn() {}, error() {} }) }))
 
@@ -78,6 +82,7 @@ beforeEach(() => {
   platform.nativeHook = true
   tauri.invoked.length = 0
   tauri.registered.length = 0
+  tauri.callbacks.clear()
   tauri.listeners.clear()
   tauri.failInvoke = false
 })
@@ -259,13 +264,13 @@ describe('in-app mouse shortcuts', () => {
 
   it('still resolves keyboard shortcuts and removes both listeners on uninstall', () => {
     const triggered = install({ local: { toggle_play: 'MouseBack' }, global: {} })
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true, cancelable: true }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))
     expect(triggered).toEqual(['next'])
 
     release?.()
     release = null
     document.body.dispatchEvent(mouse({ button: 3 }))
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, bubbles: true }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, shiftKey: true, bubbles: true }))
     expect(triggered).toEqual(['next'])
   })
 })
@@ -278,6 +283,25 @@ describe('shortcut presses replayed after a tray restore', () => {
     expect(pressReachedPageShortcuts(before)).toBe(false)
     expect(pressReachedPageShortcuts(Date.now())).toBe(true)
   })
+})
+
+it('dispatches all five Ctrl+Shift playback keys once per press and unregisters on disable', async () => {
+  const { actions, triggered } = fakeActions()
+  const volumes: number[] = []
+  const controls = { ...actions, adjustVolume: (delta: number) => volumes.push(delta),
+    previous: actions.previous, next: actions.next, togglePlay: actions.togglePlay }
+  const bindings = normalizeShortcutBindings({})
+  await applySystemShortcuts(bindings, true, controls)
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'P']) {
+    const callback = tauri.callbacks.get(`CommandOrControl+Shift+${key}`)
+    expect(callback).toBeDefined()
+    callback!({ state: 'Pressed' })
+    callback!({ state: 'Released' })
+  }
+  expect(volumes).toEqual([0.05, -0.05])
+  expect(triggered).toEqual(['previous', 'next', 'togglePlay'])
+  await applySystemShortcuts(bindings, false, controls)
+  expect(tauri.callbacks.size).toBe(0)
 })
 
 describe('global mouse shortcuts', () => {
@@ -293,7 +317,7 @@ describe('global mouse shortcuts', () => {
     expect(tauri.invoked).toEqual([
       { command: 'set_global_mouse_shortcuts', args: { buttons: ['MouseBack', 'Mod+MouseForward'] } },
     ])
-    expect(tauri.registered).toContain('CommandOrControl+Alt+ArrowLeft')
+    expect(tauri.registered).toContain('CommandOrControl+Shift+ArrowLeft')
     expect(tauri.registered.some(accelerator => accelerator.includes('Mouse'))).toBe(false)
     // 鼠标键不是注册失败
     expect(systemShortcutFailures.value).toEqual([])

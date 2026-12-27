@@ -178,6 +178,7 @@ fn radar_playlist_summary((id, name): (i64, &str), body: Option<&Value>) -> Valu
     json!({"id":id,"name":current_name,"picUrl":cover,"playCount":play_count,"trackCount":track_count})
 }
 
+#[derive(Clone)]
 pub struct NeteaseClient {
     http: FallbackHttp,
     /// 无共享 Jar 时的 csrf_token 回退值，歌词管理器等独立调用仍可使用
@@ -413,6 +414,23 @@ impl NeteaseClient {
                     .header("Referer", "https://music.163.com")
             })
             .await;
+    }
+
+    /// Native desktop sign-in uses a fresh, isolated cookie jar for each QR session.
+    pub async fn qr_login_key(&self) -> AppResult<Value> {
+        self.weapi_post_write(
+            &format!("{BASE_URL}/weapi/login/qrcode/unikey"),
+            &json!({"type": 1}),
+        )
+        .await
+    }
+
+    pub async fn qr_login_status(&self, key: &str) -> AppResult<Value> {
+        self.weapi_post(
+            &format!("{BASE_URL}/weapi/login/qrcode/client/login"),
+            &json!({"type": 1, "key": key}),
+        )
+        .await
     }
 
     /// WEAPI POST 请求（幂等读接口）
@@ -969,6 +987,150 @@ impl NeteaseClient {
         .await
     }
 
+    /// 获取用户听歌排行。type: 0=全部时间，1=最近一周。
+    pub async fn get_user_record(&self, uid: u64, record_type: u8) -> AppResult<Value> {
+        self.library_request(
+            &format!("{}/weapi/v1/play/record", BASE_URL),
+            &json!({
+                "uid": uid.to_string(),
+                "type": record_type.min(1).to_string()
+            }),
+        )
+        .await
+    }
+
+    /// 获取网易云服务端最近播放歌曲。
+    pub async fn get_recent_play_songs(&self, limit: u32) -> AppResult<Value> {
+        self.library_request(
+            &format!("{}/weapi/play-record/song/list", BASE_URL),
+            &json!({ "limit": limit.clamp(1, 1000).to_string() }),
+        )
+        .await
+    }
+
+    /// 订阅歌单
+    pub async fn subscribe_playlist(&self, playlist_id: u64) -> AppResult<Value> {
+        self.library_request(
+            &format!("{}/weapi/playlist/subscribe", BASE_URL),
+            &json!({ "id": playlist_id.to_string() }),
+        )
+        .await
+    }
+
+    /// 取消订阅歌单
+    pub async fn unsubscribe_playlist(&self, playlist_id: u64) -> AppResult<Value> {
+        self.library_request(
+            &format!("{}/weapi/playlist/unsubscribe", BASE_URL),
+            &json!({ "id": playlist_id.to_string() }),
+        )
+        .await
+    }
+
+    /// 关注艺人
+    pub async fn follow_artist(&self, artist_id: u64) -> AppResult<Value> {
+        self.update_artist_subscription(artist_id, true).await
+    }
+
+    /// 取消关注艺人
+    pub async fn unfollow_artist(&self, artist_id: u64) -> AppResult<Value> {
+        self.update_artist_subscription(artist_id, false).await
+    }
+
+    async fn update_artist_subscription(
+        &self,
+        artist_id: u64,
+        subscribe: bool,
+    ) -> AppResult<Value> {
+        let action = if subscribe { "sub" } else { "unsub" };
+        self.library_request(
+            &format!("{}/weapi/artist/{}", BASE_URL, action),
+            &json!({
+                "artistId": artist_id.to_string(),
+                "artistIds": format!("[{}]", artist_id)
+            }),
+        )
+        .await
+    }
+
+    /// 批量向云歌单添加歌曲
+    pub async fn add_songs_to_playlist(
+        &self,
+        playlist_id: u64,
+        song_ids: &[u64],
+    ) -> AppResult<Value> {
+        self.manipulate_playlist_tracks(playlist_id, song_ids, "add")
+            .await
+    }
+
+    /// 批量从云歌单删除歌曲
+    pub async fn remove_songs_from_playlist(
+        &self,
+        playlist_id: u64,
+        song_ids: &[u64],
+    ) -> AppResult<Value> {
+        self.manipulate_playlist_tracks(playlist_id, song_ids, "del")
+            .await
+    }
+
+    async fn manipulate_playlist_tracks(
+        &self,
+        playlist_id: u64,
+        song_ids: &[u64],
+        op: &str,
+    ) -> AppResult<Value> {
+        let params = playlist_tracks_params(playlist_id, song_ids, op)?;
+        self.library_request(
+            &format!("{}/weapi/playlist/manipulate/tracks", BASE_URL),
+            &params,
+        )
+        .await
+    }
+
+    /// 创建云歌单
+    pub async fn create_cloud_playlist(&self, name: &str) -> AppResult<Value> {
+        self.library_request(
+            &format!("{}/weapi/playlist/create", BASE_URL),
+            &json!({
+                "name": name,
+                "privacy": "0",
+                "type": "NORMAL"
+            }),
+        )
+        .await
+    }
+
+    /// 删除云歌单
+    pub async fn delete_cloud_playlist(&self, playlist_id: u64) -> AppResult<Value> {
+        self.library_request(
+            &format!("{}/weapi/playlist/remove", BASE_URL),
+            &json!({ "ids": format!("[{}]", playlist_id) }),
+        )
+        .await
+    }
+
+    /// 重命名云歌单
+    pub async fn rename_cloud_playlist(&self, playlist_id: u64, name: &str) -> AppResult<Value> {
+        self.library_request(
+            &format!("{}/weapi/playlist/update/name", BASE_URL),
+            &json!({
+                "id": playlist_id.to_string(),
+                "name": name
+            }),
+        )
+        .await
+    }
+
+    // 使用当前登录会话的凭据快照，换号后停止请求，业务错误不能当作写入成功。
+    async fn library_request(&self, url: &str, params: &Value) -> AppResult<Value> {
+        let account = self
+            .comment_account()
+            .ok_or_else(|| AppError::Api("Netease not logged in".into()))?;
+        let response = self
+            .weapi_write_as(&account, url, |_| params.clone())
+            .await?;
+        validate_library_response(response)
+    }
+
     /// 个性化推荐歌单（需登录）
     pub async fn get_recommended_playlists(&self, limit: u32) -> AppResult<Value> {
         self.weapi_post(
@@ -1021,7 +1183,12 @@ impl NeteaseClient {
 
     /// 同步歌单时的红心回退：只以同步开始时核对过的 `account` 身份发出
     pub async fn like_song_as(&self, account: &str, song_id: u64) -> AppResult<Value> {
-        let params = song_like_params(song_id, true);
+        self.set_like_as(account, song_id, true).await
+    }
+
+    /// 原生客户端的红心操作与触发时的登录身份绑定。
+    pub async fn set_like_as(&self, account: &str, song_id: u64, like: bool) -> AppResult<Value> {
+        let params = song_like_params(song_id, like);
         self.weapi_write_as(account, &format!("{BASE_URL}{SONG_LIKE_PATH}"), |_| params)
             .await
     }
@@ -2622,5 +2789,88 @@ mod search_tests {
             url::form_urlencoded::parse(form).into_owned().collect();
         let plain = crypto::eapi_decrypt(&hex::decode(&values["params"]).unwrap()).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&plain).unwrap(), params);
+    }
+}
+
+fn playlist_tracks_params(playlist_id: u64, song_ids: &[u64], op: &str) -> AppResult<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let song_ids: Vec<u64> = song_ids
+        .iter()
+        .copied()
+        .filter(|id| *id != 0 && seen.insert(*id))
+        .collect();
+    if song_ids.is_empty() {
+        return Err(AppError::Api("No valid Netease song IDs provided".into()));
+    }
+
+    Ok(json!({
+        "op": op,
+        "pid": playlist_id.to_string(),
+        "id": playlist_id.to_string(),
+        "tracks": song_ids.iter().map(u64::to_string).collect::<Vec<_>>().join(","),
+        "trackIds": serde_json::to_string(&song_ids)?,
+        "imme": "true"
+    }))
+}
+
+fn validate_library_response(body: Value) -> AppResult<Value> {
+    let code = body["code"]
+        .as_i64()
+        .or_else(|| body["code"].as_str().and_then(|value| value.parse().ok()));
+    if code == Some(200) {
+        return Ok(body);
+    }
+
+    let message = body["message"]
+        .as_str()
+        .or_else(|| body["msg"].as_str())
+        .unwrap_or("unknown server error");
+    let code = code
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "missing".into());
+    Err(AppError::Api(format!(
+        "Netease library API code {}: {}",
+        code, message
+    )))
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+    #[test]
+    fn playlist_tracks_params_filter_and_deduplicate_song_ids() {
+        let params = playlist_tracks_params(42, &[0, 7, 7, 9, 0, 7], "add").unwrap();
+
+        assert_eq!(params["op"], "add");
+        assert_eq!(params["pid"], "42");
+        assert_eq!(params["id"], "42");
+        assert_eq!(params["tracks"], "7,9");
+        assert_eq!(params["trackIds"], "[7,9]");
+        assert_eq!(params["imme"], "true");
+    }
+
+    #[test]
+    fn playlist_tracks_params_reject_empty_filtered_ids() {
+        let error = playlist_tracks_params(42, &[0, 0], "del").unwrap_err();
+
+        assert!(error.to_string().contains("No valid Netease song IDs"));
+    }
+
+    #[test]
+    fn write_response_rejects_business_error_with_server_message() {
+        let error = validate_library_response(json!({
+            "code": 400,
+            "message": "playlist is read-only"
+        }))
+        .unwrap_err();
+
+        let message = error.to_string();
+        assert!(message.contains("400"));
+        assert!(message.contains("playlist is read-only"));
+    }
+
+    #[test]
+    fn write_response_accepts_numeric_string_success_code() {
+        assert!(validate_library_response(json!({ "code": "200" })).is_ok());
     }
 }

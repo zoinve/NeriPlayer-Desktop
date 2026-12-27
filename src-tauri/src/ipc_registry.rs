@@ -12,8 +12,9 @@ use crate::commands::discover::{comment_cmd, explore_cmd, recommend_cmd, search_
 use crate::commands::{
     auth_cmd, cache_cmd, debug_cmd, desktop_lyrics_cmd, download_cmd, external_cmd, image_cmd,
     lan_cmd, library_cmd, listen_together_cmd, local_files_cmd, lyrics_cmd, mod_cmd, mouse_cmd,
-    neural_cmd, play_history_cmd, playback_fallback_cmd, player_cmd, settings_cmd, stats_cmd,
-    storage_cmd, subsonic_cmd, sync_cmd, tray_cmd, update_cmd, user_data_cmd,
+    netease_library_cmd, neural_cmd, play_history_cmd, playback_fallback_cmd, player_cmd,
+    settings_cmd, stats_cmd, storage_cmd, subsonic_cmd, sync_cmd, tray_cmd, update_cmd,
+    user_data_cmd,
 };
 
 type Handler = Box<dyn Fn(Invoke<Wry>) -> bool + Send + Sync + 'static>;
@@ -335,6 +336,18 @@ fn commands() -> Handler {
         stats_cmd::moods::get_track_moods,
         stats_cmd::moods::get_song_analysis,
         stats_cmd::moods::backfill_track_moods,
+        netease_library_cmd::netease_get_recent_play_songs,
+        netease_library_cmd::netease_get_user_record,
+        netease_library_cmd::netease_subscribe_playlist,
+        netease_library_cmd::netease_unsubscribe_playlist,
+        netease_library_cmd::netease_follow_artist,
+        netease_library_cmd::netease_unfollow_artist,
+        netease_library_cmd::netease_get_followed_artists,
+        netease_library_cmd::netease_add_songs_to_playlist,
+        netease_library_cmd::netease_remove_songs_from_playlist,
+        netease_library_cmd::netease_create_playlist,
+        netease_library_cmd::netease_delete_playlist,
+        netease_library_cmd::netease_rename_playlist,
         play_history_cmd::scrobble_netease_play,
         play_history_cmd::resolve_bili_play_history_target,
         play_history_cmd::report_bili_play_heartbeat,

@@ -63,7 +63,7 @@ struct Boot<'a> {
     app_version: &'a str,
     language: &'a str,
     minimum_interval: u64,
-    absent: &'a [&'a str],
+    absent: Vec<&'a str>,
     #[serde(rename = "mod")]
     identity: Identity<'a>,
     settings: Fields,
@@ -100,6 +100,7 @@ pub(super) fn boot(
     settings: Fields,
     app_version: &str,
     language: &str,
+    audio_listen: bool,
 ) -> Result<IsolateBoot, CallError> {
     let manifest = &installed.manifest;
     let is_lx = manifest.kind == ModKind::Lx;
@@ -116,7 +117,11 @@ pub(super) fn boot(
         app_version,
         language,
         minimum_interval: MINIMUM_INTERVAL_MS,
-        absent: ABSENT,
+        absent: ABSENT
+            .iter()
+            .copied()
+            .filter(|name| !audio_listen || *name != "audio.listen")
+            .collect(),
         identity: Identity {
             id: &manifest.id,
             name: &manifest.name,

@@ -8,6 +8,7 @@ import {
   resolveCoverImage,
 } from '@/utils/bilibiliCover'
 import { isBackendCover } from '@/utils/cover/serverCover'
+import { withCoverSize } from '@/utils/trackCover'
 import { createLogger } from '@/utils/logger'
 import { summarizeLogError } from '@/utils/logSanitizer'
 
@@ -18,6 +19,8 @@ const props = withDefaults(defineProps<{
   alt?: string
   /** 列表行按显示尺寸（设备像素）取 B 站缩略图，不拉原图；其它来源不受影响 */
   thumbnail?: readonly [number, number]
+  /** 仅缩小网易云展示图，不改曲目、下载或大图预览的 URL。 */
+  neteaseSize?: 96 | 128 | 160
 }>(), {
   src: '',
   alt: '',
@@ -29,9 +32,12 @@ const resolvedSrc = ref('')
 let resolveRequestToken = 0
 let renderRetryCount = 0
 
-const source = computed(() => props.src && props.thumbnail
-  ? buildBiliThumbnailUrl(props.src, ...props.thumbnail)
-  : props.src || '')
+const source = computed(() => {
+  if (!props.src || props.src.startsWith('data:')) return props.src || ''
+  const src = props.thumbnail ? buildBiliThumbnailUrl(props.src, ...props.thumbnail) : props.src
+  if (!props.neteaseSize || !/^(https?:)?\/\//i.test(src)) return src
+  return withCoverSize(src.startsWith('//') ? `https:${src}` : src, props.neteaseSize, true)
+})
 
 watch(source, (src) => {
   resolveRequestToken++

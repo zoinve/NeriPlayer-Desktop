@@ -92,7 +92,7 @@ const READY_POLL: Duration = Duration::from_millis(20);
 const FADE_STEP: Duration = Duration::from_millis(10);
 /// 流出错后每次错误回调歇这么久再返回
 const STREAM_ERROR_BACKOFF: Duration = Duration::from_millis(20);
-const ANALYSIS_FRAME_SIZE: usize = 2_048;
+pub(crate) const ANALYSIS_FRAME_SIZE: usize = 2_048;
 const PLAYBACK_SUPERSEDED: &str = "Playback request superseded";
 const SEEK_SUPERSEDED: &str = "Seek request superseded";
 // 旧 seek 被更新 seek 的代际递增打断时，等待新 Seek 命令入队的宽限：

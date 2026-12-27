@@ -1045,6 +1045,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_second_skip_uploads_one_play_and_one_duration_record() {
+        let transport = FakeTransport::new();
+        let identity = upload_identity();
+        let skipped = NeteaseScrobble::new(186016, 1, 269, false).unwrap();
+        uploader()
+            .upload(&identity, &skipped, |request| transport.respond(request))
+            .await
+            .unwrap();
+
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 3); // 设备命名、播放、时长
+        for (request, kind) in requests[1..].iter().zip(["_plv", "_pld"]) {
+            let (_, record) = request.decrypt();
+            assert_eq!(record.split(RECORD_SEPARATOR).nth(1), Some(kind));
+            let data = json_of(record.rsplit(RECORD_SEPARATOR).next().unwrap());
+            assert_eq!(data["id"], "186016");
+            if kind == "_pld" {
+                assert_eq!(data["time"], 1);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_receipt_that_does_not_name_the_file_fails_before_the_duration_log_is_sent() {
         let transport = FakeTransport {
             accept_uploads: false,

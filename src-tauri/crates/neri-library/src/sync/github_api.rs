@@ -597,6 +597,11 @@ impl GitHubApiClient {
         Self::with_api_base(http, token, GITHUB_API_BASE)
     }
 
+    /// Integration fixture: never forward a configured account credential.
+    pub fn loopback_fixture(http: &Client, port: u16) -> Self {
+        Self::with_api_base(http, "fixture", &format!("http://127.0.0.1:{port}"))
+    }
+
     fn with_api_base(http: &Client, token: &str, api_base: &str) -> Self {
         Self {
             http: http.clone(),

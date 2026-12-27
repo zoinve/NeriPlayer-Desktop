@@ -143,6 +143,21 @@ pub fn user_db() -> AppResult<&'static UserDatabase> {
         .expect("user database must be initialized"))
 }
 
+/// 嵌入式客户端独立保存归档租约和缓存，禁止回退到桌面数据库或迁移其数据。
+pub fn open_isolated(path: &Path) -> AppResult<()> {
+    let _guard = OPEN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(db) = USER_DATABASE.get() {
+        if db.path() != Some(path) {
+            return Err(neri_common::error::AppError::Other(
+                "Database already initialized".into(),
+            ));
+        }
+    } else {
+        let _ = USER_DATABASE.set(UserDatabase::open(path)?);
+    }
+    Ok(())
+}
+
 /// 数据库文件与 WAL/SHM 的合计占用，供存储管理页展示
 pub fn database_files(path: &Path) -> Vec<PathBuf> {
     ["", "-wal", "-shm"]

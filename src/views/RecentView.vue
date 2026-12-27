@@ -24,6 +24,13 @@ import {
 } from '@/utils/contextMenu'
 import { formatTrackDuration as formatDuration } from '@/utils/timeFormat'
 
+import { useAuthStore } from '@/stores/auth'
+import { useNeteaseHistoryStore, type NeteaseHistoryEntry } from '@/stores/neteaseHistory'
+
+const props = defineProps<{ statsOnly?: boolean }>()
+const auth = useAuthStore()
+const neteaseHistory = useNeteaseHistoryStore()
+const localOnly = ref(false)
 const router = useRouter()
 const player = usePlayerStore()
 const history = useHistoryStore()
@@ -40,10 +47,24 @@ const showAddToPlaylist = ref(false)
 const addToPlaylistTarget = ref<TrackInfo | null>(null)
 const addToPlaylistTargets = ref<TrackInfo[]>([])
 
-const filteredEntries = computed(() => filterAndRank(searchQuery.value, history.entries, entry =>
+const isNeteaseSource = computed(() => auth.netease.loggedIn && !localOnly.value)
+const isRanking = computed(() => isNeteaseSource.value && neteaseHistory.mode === 'ranking')
+const sourceEntries = computed<NeteaseHistoryEntry[]>(() => {
+  if (props.statsOnly && !isRanking.value) return []
+  if (!isNeteaseSource.value) {
+    return history.entries.map(entry => ({ ...entry, playCount: 0, score: 0 }))
+  }
+  return neteaseHistory.mode === 'recent'
+    ? neteaseHistory.recentEntries
+    : neteaseHistory.rankingEntries[neteaseHistory.rankingPeriod]
+})
+
+
+const rankingPositions = computed(() => new Map(sourceEntries.value.map((entry, index) => [entry.track.id, index + 1])))
+const filteredEntries = computed(() => filterAndRank(searchQuery.value, sourceEntries.value, entry =>
   trackSearchTokens({ ...entry.track, album: displayAlbum(entry.track.album) })))
 
-const allHistoryTracks = computed(() => history.entries.map(entry => entry.track))
+const allHistoryTracks = computed(() => sourceEntries.value.map(entry => entry.track))
 const visibleHistoryTracks = computed(() => filteredEntries.value.map(entry => entry.track))
 const {
   selectionMode,
@@ -114,14 +135,14 @@ function formatRelativeTime(timestamp: number): string {
 
 function playAll() {
   // 搜索只用来定位歌曲：点击后仍按完整列表排队，从这首开始播放，不把队列缩成搜索结果
-  const tracks = history.entries.map(e => e.track)
+  const tracks = sourceEntries.value.map(e => e.track)
   if (tracks.length === 0) return
   player.playAll(tracks)
 }
 
 function shufflePlay() {
   // 搜索只用来定位歌曲：点击后仍按完整列表排队，从这首开始播放，不把队列缩成搜索结果
-  const tracks = history.entries.map(e => e.track)
+  const tracks = sourceEntries.value.map(e => e.track)
   if (tracks.length === 0) return
   player.shufflePlay(tracks)
 }
@@ -134,7 +155,7 @@ function playEntry(index: number) {
     return
   }
   // 搜索只用来定位歌曲：点击后仍按完整列表排队，从这首开始播放，不把队列缩成搜索结果
-  const tracks = history.entries.map(e => e.track)
+  const tracks = sourceEntries.value.map(e => e.track)
   if (!target.playlistKey && tracks.some(track => track !== target && track.id === target.id)) {
     // 旧同步条目可能共用视频 ID，播放时沿用历史条目的分 P 身份区分队列行
     const keyedTracks = tracks.map(track => track.id === target.id && !track.playlistKey
@@ -252,6 +273,19 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
       break
   }
 }
+watch([() => auth.netease.accountId, () => auth.netease.loggedIn], () => {
+  neteaseHistory.reset()
+  if (props.statsOnly) neteaseHistory.mode = 'ranking'
+  localOnly.value = false
+}, { immediate: true })
+watch([isNeteaseSource, () => auth.netease.accountId, () => neteaseHistory.mode, () => neteaseHistory.rankingPeriod], () => {
+  searchQuery.value = ''
+  if (viewRef.value) viewRef.value.scrollTop = 0
+  showClearConfirm.value = false
+  closeTrackMenu()
+  leaveSelectionMode()
+  if (isNeteaseSource.value) void neteaseHistory.refresh()
+}, { immediate: true })
 </script>
 
 <template>
@@ -260,16 +294,49 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
       <button class="back-btn" @click="router.back()">
         <span class="material-symbols-rounded">arrow_back</span>
       </button>
-      <h2 class="header-title">{{ t('home.recent_play') }}</h2>
-      <div class="header-search" v-if="history.entries.length > 0">
+      <h2 class="header-title">
+        {{ props.statsOnly ? `${t('stats.title')} · ${t('library.tab_netease')}` : t('home.recent_play') }}
+      </h2>
+      <div class="header-search" v-if="sourceEntries.length > 0">
         <span class="material-symbols-rounded search-icon">search</span>
         <input v-model="searchQuery" :placeholder="t('player.search_tracks')" class="search-input" />
       </div>
     </header>
 
-    <div v-if="history.entries.length === 0" class="state-center">
+    <div v-if="auth.netease.loggedIn" class="source-controls">
+      <div v-if="!props.statsOnly" class="segmented-control">
+        <button :class="{ active: localOnly }" @click="localOnly = true">{{ t('recent.title') }} · {{ t('library.tab_local') }}</button>
+        <button :class="{ active: !localOnly && neteaseHistory.mode === 'recent' }" @click="localOnly = false; neteaseHistory.mode = 'recent'">{{ t('recent.server_recent') }}</button>
+        <button :class="{ active: !localOnly && neteaseHistory.mode === 'ranking' }" @click="localOnly = false; neteaseHistory.mode = 'ranking'">{{ t('recent.ranking') }}</button>
+      </div>
+      <div v-if="isRanking" class="segmented-control" :class="{ compact: !props.statsOnly }">
+        <button :aria-pressed="neteaseHistory.rankingPeriod === 'week'" :class="{ active: neteaseHistory.rankingPeriod === 'week' }" @click="neteaseHistory.rankingPeriod = 'week'">{{ t('recent.ranking_week') }}</button>
+        <button :aria-pressed="neteaseHistory.rankingPeriod === 'all'" :class="{ active: neteaseHistory.rankingPeriod === 'all' }" @click="neteaseHistory.rankingPeriod = 'all'">{{ t('recent.ranking_all') }}</button>
+      </div>
+      <button v-if="!localOnly" class="action-btn" :disabled="neteaseHistory.loading" :title="t('server.refresh')" @click="neteaseHistory.refresh()">
+        <span class="material-symbols-rounded" :class="{ spinning: neteaseHistory.loading }">refresh</span>
+      </button>
+    </div>
+
+    <div v-if="props.statsOnly && !auth.netease.loggedIn" class="state-center">
+      <span class="material-symbols-rounded" style="font-size: 48px; opacity: 0.35">account_circle</span>
+      <p>{{ t('library.netease_cloud_login_required') }}</p>
+      <button class="retry-btn" @click="router.push({ name: 'settings' })">{{ t('nav.settings') }}</button>
+    </div>
+
+    <div v-else-if="isNeteaseSource && neteaseHistory.loading && sourceEntries.length === 0" class="state-center">
+      <span class="material-symbols-rounded spinning" style="font-size: 36px">progress_activity</span>
+    </div>
+
+    <div v-else-if="isNeteaseSource && neteaseHistory.error && sourceEntries.length === 0" class="state-center">
+      <span class="material-symbols-rounded" style="font-size: 48px; opacity: 0.35">cloud_off</span>
+      <p>{{ t('recent.server_error') }}</p>
+      <button class="retry-btn" @click="neteaseHistory.refresh()">{{ t('player.retry') }}</button>
+    </div>
+
+    <div v-else-if="sourceEntries.length === 0" class="state-center">
       <span class="material-symbols-rounded" style="font-size: 48px; opacity: 0.2">history</span>
-      <p>{{ t('recent.no_history') }}</p>
+      <p>{{ t(isRanking ? 'stats.period_empty' : 'recent.no_history') }}</p>
     </div>
 
     <template v-else>
@@ -285,7 +352,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
           <span class="material-symbols-rounded">checklist</span>
         </button>
         <div style="flex:1" />
-        <button class="action-btn danger" @click="showClearConfirm = true">
+        <button v-if="!isNeteaseSource" class="action-btn danger" @click="showClearConfirm = true">
           <span class="material-symbols-rounded">delete_sweep</span>
         </button>
       </div>
@@ -305,7 +372,7 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
         @exit="leaveSelectionMode"
       />
       <div v-if="filteredEntries.length === 0" class="search-empty">{{ t('player.no_results') }}</div>
-      <TrackListHeader album more :extra="t('library.column_played')" />
+      <TrackListHeader album more :extra="t(isRanking ? 'stats.play_count' : 'library.column_played')" />
       <div class="track-list">
         <div
           v-for="(entry, index) in renderedEntries"
@@ -321,10 +388,10 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
           </button>
           <div v-else class="track-index">
             <div v-if="currentHistoryKey === historyEntryKey(entry.track) && player.isPlaying" class="equalizer-bars"><span class="bar"/><span class="bar"/><span class="bar"/></div>
-            <span v-else class="index-num">{{ index + 1 }}</span>
+            <span v-else class="index-num">{{ isRanking ? rankingPositions.get(entry.track.id) : index + 1 }}</span>
           </div>
           <div class="track-cover">
-            <BilibiliCoverImage v-if="entry.track.coverUrl" :src="entry.track.coverUrl" loading="lazy">
+            <BilibiliCoverImage v-if="entry.track.coverUrl" :src="entry.track.coverUrl" :netease-size="128" loading="lazy">
               <span class="material-symbols-rounded filled">music_note</span>
             </BilibiliCoverImage>
             <span v-else class="material-symbols-rounded filled">music_note</span>
@@ -334,12 +401,13 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
             <div class="track-meta">{{ entry.track.artist }}<span v-if="displayAlbum(entry.track.album)" class="track-meta-album">{{ entry.track.artist ? ' · ' : '' }}{{ displayAlbum(entry.track.album) }}</span></div>
           </div>
           <div class="track-album">{{ displayAlbum(entry.track.album) }}</div>
-          <div class="track-time-ago">{{ formatRelativeTime(entry.playedAt) }}</div>
+          <div v-if="isRanking" class="track-time-ago ranking-count">{{ t('recent.play_count', { count: entry.playCount }) }}</div>
+          <div v-else class="track-time-ago">{{ formatRelativeTime(entry.playedAt) }}</div>
           <div class="track-duration">{{ formatDuration(entry.track.durationMs) }}</div>
           <button v-if="!selectionMode" class="track-more" @click.stop="openTrackMenu($event, entry.track)">
             <span class="material-symbols-rounded">more_vert</span>
           </button>
-          <button v-if="!selectionMode" class="track-remove" @click.stop="history.remove(historyEntryKey(entry.track))">
+          <button v-if="!selectionMode && !isNeteaseSource" class="track-remove" @click.stop="history.remove(historyEntryKey(entry.track))">
             <span class="material-symbols-rounded">close</span>
           </button>
         </div>
@@ -417,6 +485,48 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
   &.danger:hover { color: var(--md-error, #FFB4AB); }
   .material-symbols-rounded { font-size: 22px; }
 }
+
+.source-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.segmented-control {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--md-surface-container);
+
+  button {
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: var(--radius-sm);
+    color: var(--md-on-surface-variant);
+    font-size: 13px;
+
+    &.active {
+      color: var(--md-on-secondary-container);
+      background: var(--md-secondary-container);
+      font-weight: 600;
+    }
+  }
+
+  &.compact { margin-left: auto; }
+}
+
+.retry-btn {
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: var(--radius-md);
+  color: var(--md-on-primary);
+  background: var(--md-primary);
+}
+
+.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 .track-time-ago {
   font-size: var(--fs-11);

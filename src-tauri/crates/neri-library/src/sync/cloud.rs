@@ -266,6 +266,24 @@ async fn require_unchanged_legacy_file(
     Ok(())
 }
 
+/// Read the complete snapshot without acquiring a write lease or consuming an upgrade approval.
+pub async fn preview_github(
+    http: &reqwest::Client,
+    config: &GitHubSyncConfig,
+) -> AppResult<Option<SyncData>> {
+    let api = GitHubApiClient::new(http, &config.token);
+    let head = api.get_repository_head(&config.owner, &config.repo).await?;
+    Ok(github_snapshot(&api, config, &head).await?.map(|s| s.data))
+}
+
+pub async fn preview_webdav(
+    http: &reqwest::Client,
+    config: &WebDavSyncConfig,
+) -> AppResult<Option<SyncData>> {
+    let api = WebDavArchiveClient::new(http, config)?;
+    Ok(webdav_remote(&api, None).await?.snapshot.map(|s| s.data))
+}
+
 pub async fn inspect_github_upgrade(
     http: &reqwest::Client,
     config: &GitHubSyncConfig,
@@ -359,14 +377,28 @@ pub(super) async fn github(
     epoch: u64,
 ) -> AppResult<Completed> {
     let api = GitHubApiClient::new(http, &config.token);
+    github_snapshot_sync(api, config, local, manager::load_base_snapshot, || {
+        manager::ensure_local_playlist_epoch(epoch)
+    })
+    .await
+}
+
+/// Clients with their own atomic state store supply the base for the resolved target.
+pub async fn github_snapshot_sync(
+    api: GitHubApiClient,
+    config: &GitHubSyncConfig,
+    local: &SyncData,
+    load: impl Fn(&str) -> AppResult<HashMap<String, HashSet<String>>>,
+    ensure_epoch: impl Fn() -> AppResult<()>,
+) -> AppResult<Completed> {
     for attempt in 0..=RETRIES {
-        manager::ensure_local_playlist_epoch(epoch)?;
+        ensure_epoch()?;
         let head = api.get_repository_head(&config.owner, &config.repo).await?;
         let snapshot = github_snapshot(&api, config, &head).await?;
         let target = github_target(config, &head);
         drop_stale_approval("github", &target, snapshot.as_ref())?;
         let scope = format!("github-{}", archive::digest(target.as_bytes()));
-        let base = manager::load_base_snapshot(&scope)?;
+        let base = load(&scope)?;
         let Plan { merged, upload } =
             plan(local, snapshot.as_ref(), config.last_sync_time, &base).await?;
         let Some(prepared) = upload else {
@@ -378,7 +410,7 @@ pub(super) async fn github(
                 uploaded: false,
             });
         };
-        manager::ensure_local_playlist_epoch(epoch)?;
+        ensure_epoch()?;
         let verified = snapshot
             .as_ref()
             .map(|snapshot| snapshot.paths.clone())
@@ -453,9 +485,26 @@ async fn webdav_with_epoch_guard(
     local: &SyncData,
     ensure_epoch: impl Fn() -> AppResult<()>,
 ) -> AppResult<Completed> {
+    webdav_snapshot_sync(
+        http,
+        config,
+        local,
+        manager::load_base_snapshot,
+        ensure_epoch,
+    )
+    .await
+}
+
+pub async fn webdav_snapshot_sync(
+    http: &reqwest::Client,
+    config: &WebDavSyncConfig,
+    local: &SyncData,
+    load: impl Fn(&str) -> AppResult<HashMap<String, HashSet<String>>>,
+    ensure_epoch: impl Fn() -> AppResult<()>,
+) -> AppResult<Completed> {
     let api = WebDavArchiveClient::new(http, config)?;
     let scope = format!("webdav-{}", api.scope());
-    let base = manager::load_base_snapshot(&scope)?;
+    let base = load(&scope)?;
     let lease = api.acquire_lease().await?;
     let operation = async {
         for attempt in 0..=RETRIES {

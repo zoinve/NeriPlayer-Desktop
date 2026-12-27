@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// 侧栏里的本地歌单：任何页面都能直接点开，顺序和音乐库一致；侧栏收成图标栏时只留封面
-import { computed, onMounted, ref, watch } from 'vue'
+// 与音乐库共用网易云歌单和加载状态，折叠侧栏时只留封面
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import BilibiliCoverImage from '@/components/BilibiliCoverImage.vue'
 import CollectionContextMenu from '@/components/CollectionContextMenu.vue'
-import { localPlaylistDisplayName } from '@/modules/library/localPlaylists'
-import { localPlaylist } from '@/modules/mods/app/collections'
-import { useLocalPlaylistsStore } from '@/stores/localPlaylists'
+import { platformPlaylistFavoriteTarget } from '@/modules/library/playlistFavorite'
+import { collectionWebUrl } from '@/utils/collectionLinks'
+import { useAuthStore } from '@/stores/auth'
+import { useRecommendStore } from '@/stores/recommend'
 
 const props = defineProps<{ collapsed: boolean; folded: boolean }>()
 /** 列表里的歌单变了，并且已经画到页面上 */
@@ -15,18 +16,20 @@ const emit = defineEmits<{ listed: [] }>()
 /** 当前页就是列表里的某个歌单；此时上面的「音乐库」不再点亮，「你在这里」只标一处 */
 const current = defineModel<boolean>('current', { required: true })
 
-const local = useLocalPlaylistsStore()
+const auth = useAuthStore()
+const recommend = useRecommendStore()
+const status = computed(() => recommend.userPlaylistsStatus.netease)
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
 const menuRef = ref<InstanceType<typeof CollectionContextMenu> | null>(null)
 
 const playlists = computed(() => {
-  const labels = { favorites: t('library.liked_songs'), localFiles: t('library.local_files') }
-  return local.playlists.map((playlist) => {
-    const target = { name: 'local-playlist', params: { id: playlist.id } }
+  if (!auth.netease.loggedIn) return []
+  return (recommend.userPlaylists.netease ?? []).map((playlist) => {
+    const target = { name: 'netease-playlist', params: { id: playlist.id } }
     return {
-      id: playlist.id, name: localPlaylistDisplayName(playlist, labels), coverUrl: playlist.cover_url ?? '',
+      id: playlist.id, name: playlist.name, coverUrl: playlist.coverUrl,
       target, path: router.resolve(target).path, playlist,
     }
   })
@@ -37,7 +40,9 @@ const currentId = computed(() => playlists.value.find(item => item.path === rout
 // 折叠后歌单行看不见，改由「音乐库」表示当前位置
 watch(() => currentId.value !== '' && !props.folded, here => { current.value = here }, { immediate: true })
 
-onMounted(() => void local.start())
+watch([() => auth.netease.loggedIn, () => auth.netease.accountId], ([loggedIn]) => {
+  if (loggedIn) void recommend.ensureUserPlaylists('netease')
+}, { immediate: true })
 </script>
 
 <template>
@@ -55,20 +60,23 @@ onMounted(() => void local.start())
             :title="item.name"
             :aria-current="item.id === currentId ? 'page' : undefined"
             @click.prevent="router.push(item.target)"
-            @contextmenu="menuRef?.open($event, { route: item.target, subject: localPlaylist(item.playlist, item.name) })"
+            @contextmenu="menuRef?.open($event, { route: item.target, webUrl: collectionWebUrl('netease', 'playlist', item.id) }, platformPlaylistFavoriteTarget('netease', item.playlist))"
           >
             <span class="playlist-cover">
               <span class="material-symbols-rounded" aria-hidden="true">queue_music</span>
-              <BilibiliCoverImage v-if="item.coverUrl" :src="item.coverUrl" loading="lazy" />
+              <BilibiliCoverImage v-if="item.coverUrl" :src="item.coverUrl" :netease-size="96" loading="lazy" />
             </span>
             <span v-if="!collapsed" class="playlist-name">{{ item.name }}</span>
           </a>
         </li>
       </ul>
-      <button v-else-if="local.failed && !collapsed" type="button" class="sidebar-retry" @click="local.load()">
+      <button v-else-if="!collapsed && auth.statusChecked && !auth.netease.loggedIn" type="button" class="sidebar-retry" @click="router.push({ name: 'settings' })">
+        {{ t('library.netease_cloud_login_required') }}
+      </button>
+      <button v-else-if="!collapsed && auth.netease.loggedIn && status?.error" type="button" class="sidebar-retry" @click="recommend.fetchUserPlaylists('netease')">
         <span class="material-symbols-rounded" aria-hidden="true">refresh</span>{{ t('nav.playlists_failed') }}
       </button>
-      <p v-else-if="!local.loading && !collapsed" class="sidebar-empty">{{ t('nav.playlists_empty') }}</p>
+      <p v-else-if="!collapsed && auth.netease.loggedIn && !status?.loading" class="sidebar-empty">{{ t('nav.playlists_empty') }}</p>
     </div>
   </Transition>
   <CollectionContextMenu ref="menuRef" />

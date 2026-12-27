@@ -15,7 +15,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(950);
 
 pub(super) struct NativeSession {
     controls: MediaControls,
-    last_progress: Option<Instant>,
+    last_progress: Option<(Instant, PlaybackProgress)>,
 }
 
 impl SessionBackend for NativeSession {
@@ -43,6 +43,7 @@ impl SessionBackend for NativeSession {
     }
 
     fn set_track(&mut self, track: &TrackMetadata) {
+        self.last_progress = None;
         let cover_url = track.cover_url.as_deref().and_then(normalize_cover_uri);
         let metadata = |cover_url| MediaMetadata {
             title: Some(&track.title),
@@ -68,13 +69,17 @@ impl SessionBackend for NativeSession {
 
     fn set_progress(&mut self, progress: PlaybackProgress) {
         let now = Instant::now();
-        if self
-            .last_progress
-            .is_some_and(|last| now.duration_since(last) < PROGRESS_INTERVAL)
-        {
+        // Only throttle the running clock. A paused player may never send another
+        // update, so dropping a transition here leaves SMTC showing "playing".
+        if self.last_progress.is_some_and(|(last, old)| {
+            progress.playing
+                && old.playing
+                && old.rate == progress.rate
+                && now.duration_since(last) < PROGRESS_INTERVAL
+        }) {
             return;
         }
-        self.last_progress = Some(now);
+        self.last_progress = Some((now, progress));
         let position = Some(MediaPosition(Duration::from_millis(progress.position_ms)));
         self.write_playback(if progress.playing {
             MediaPlayback::Playing { progress: position }

@@ -65,7 +65,7 @@ describe('playHistoryPlayerState', () => {
     expect(playHistoryPlayerState({ ...base, isPlaying: false, isLoadingAudio: false }).playing).toBe(false)
   })
 
-  it('a crossfade load does not push a short listen over the netease threshold', async () => {
+  it('excludes crossfade loading time from both reports', async () => {
     let elapsed = 0
     const scrobbles: NeteaseScrobbleRequest[] = []
     const player = reactive<PlayHistoryPlayerSource>({ currentTrack: song(1), isPlaying: true, isLoadingAudio: false, positionMs: 0 })
@@ -104,7 +104,7 @@ describe('playHistoryPlayerState', () => {
     await step(0, { currentTrack: song(3), positionMs: 0 })
     await created[0]!.idle()
 
-    expect(scrobbles.map(request => [request.songId, request.listenedSec])).toEqual([[1, 40]])
+    expect(scrobbles.map(request => [request.songId, request.listenedSec])).toEqual([[1, 40], [2, 25]])
     stop()
   })
 })
@@ -205,12 +205,12 @@ describe('installPlatformPlayHistorySync after a lightweight rebuild', () => {
     expect(await scrobbled()).toEqual([1])
   })
 
-  it('does not treat a short song skipped halfway as played', async () => {
+  it('reports a restored twelve-second listen on skip', async () => {
     player.positionMs = 12_000
     stop = installPlatformPlayHistorySync(12_000)
     Object.assign(player, { currentTrack: song(2, 200_000), positionMs: 0 })
     await nextTick()
-    expect(await scrobbled()).toEqual([])
+    expect(await scrobbled()).toEqual([1])
   })
 
   it('stops listening for track ends once uninstalled', async () => {

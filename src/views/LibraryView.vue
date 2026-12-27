@@ -801,6 +801,9 @@ onUnmounted(() => {
           </span>
           <span>{{ category === 'playlists' ? t('library.tab_netease_playlists_short') : t('library.tab_netease_albums_short') }}</span>
         </button>
+        <button v-if="cloudSignedIn('netease')" class="local-category-chip" :title="t('library.netease_cloud_library')" @click="router.push({ name: 'netease-manage' })">
+          <span class="material-symbols-rounded">manage_accounts</span>{{ t('library.netease_cloud_library') }}
+        </button>
         <CloudListState class="platform-sync" variant="banner" :status="neteaseRefreshStatus" @retry="retryNeteaseRefresh" />
       </div>
 

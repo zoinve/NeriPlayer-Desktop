@@ -238,7 +238,7 @@ defineExpose({
           <span ref="coverRef" class="mp-cover">
             <span class="material-symbols-rounded filled mp-cover-empty" aria-hidden="true">music_note</span>
             <Transition :name="`mp-cover-${direction}`">
-              <BilibiliCoverImage v-if="displayCoverUrl" :key="displayCoverUrl" :src="displayCoverUrl" class="mp-cover-img" />
+              <BilibiliCoverImage v-if="displayCoverUrl" :key="displayCoverUrl" :src="displayCoverUrl" :netease-size="160" class="mp-cover-img" />
             </Transition>
             <span class="mp-cover-expand" aria-hidden="true"><span class="material-symbols-rounded">keyboard_arrow_up</span></span>
           </span>

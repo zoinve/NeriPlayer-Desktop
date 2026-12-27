@@ -194,9 +194,20 @@ describe('PlatformPlayHistoryReporter', () => {
     expect(port.scrobbles.map(item => [item.durationSec, item.completed])).toEqual([[40, true], [240, false]])
   })
 
+  it('reports a one-second NetEase listen once, only after switching tracks', async () => {
+    const target = reporter({ netease: true })
+    play(target, netease(1), 1_000)
+    await target.idle()
+    expect(scrobbled()).toEqual([])
+    target.onPlayerState(netease(2), true, 0)
+    target.onPlayerState(null, false, 0)
+    await target.idle()
+    expect(scrobbled()).toEqual([[1, 1]])
+  })
+
   it('short skips and disabled switches never reach netease', async () => {
     const enabled = reporter({ netease: true })
-    play(enabled, netease(1), 12_000)
+    play(enabled, netease(1), 999)
     enabled.onPlayerState(netease(2), true, 0)
 
     const disabled = reporter({ bili: true })
@@ -503,8 +514,7 @@ describe('PlatformPlayHistoryReporter', () => {
     after.onPlayerState(netease(1), true, 46_000)
     after.onPlayerState(netease(2), true, 0)
     await after.idle()
-    // 只听了 7 秒，不满足网易云的 30 秒门槛
-    expect(port.scrobbles).toEqual([])
+    expect(scrobbled()).toEqual([[1, 6]])
   })
 
   it('has nothing to hand over for a song of a platform that is off', () => {
@@ -524,7 +534,7 @@ describe('PlatformPlayHistoryReporter', () => {
     target.onPlayerState(netease(2), true, 0)
     await target.idle()
 
-    expect(port.scrobbles).toEqual([])
+    expect(scrobbled()).toEqual([[1, 5]])
   })
 
   it('a new video paired with the previous track position is not marked as finished', async () => {
@@ -590,7 +600,7 @@ describe('PlatformPlayHistoryReporter', () => {
     expect(port.biliResolutions).toBe(34)
   })
 
-  it('netease policy accepts a finished short song only when half of it was heard', () => {
+  it('server policy accepts a finished short song only when half of it was heard', () => {
     const shortSong = netease(1, 40_000)
 
     expect(shouldScrobble(finishedEvent(shortSong, 20_000, true))).toBe(true)
@@ -715,8 +725,8 @@ describe('watchPlatformPlayHistory', () => {
     player.positionMs = 0
     await nextTick()
     await created[0]!.idle()
-    // 换号后这首只听了 10 秒，不够一次打卡；换号前的 40 秒也不能算到新账号上
-    expect(port.scrobbles).toEqual([])
+    // 只上报换号后的 10 秒
+    expect(scrobbled()).toEqual([[1, 10]])
 
     stop()
     expect(unsubscribed).toBe(true)

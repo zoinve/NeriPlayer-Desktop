@@ -1,0 +1,721 @@
+use super::Action::*;
+use super::*;
+use settings::Tab;
+use std::{collections::VecDeque, fs, io::Write, time::Instant};
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Options {
+    pub direct: bool,
+    pub proxy: String,
+    pub doh: String,
+    pub economy: bool,
+    pub logging: bool,
+    pub developer: bool,
+    pub room: Option<[String; 2]>,
+}
+impl State {
+    pub(crate) fn animate_background(&self) -> bool {
+        self.dynamic && !self.system.economy
+    }
+}
+const HOSTS: [(&str, &str); 3] = [
+    ("网易云音乐", "music.163.com"),
+    ("哔哩哔哩", "www.bilibili.com"),
+    ("YouTube Music", "music.youtube.com"),
+];
+#[derive(Clone, Copy)]
+pub(super) enum Op {
+    Direct,
+    Endpoint(bool, &'static str),
+    Economy,
+    Logging,
+    Tap,
+    Hide,
+    CopyBuild,
+    Section(usize),
+    Test(usize),
+    CopyLogs,
+    ClearLogs,
+    ClearCache,
+    Refresh,
+    OpenDir,
+}
+fn build() -> String {
+    format!(
+        "GPUI 0.3 · v{} · {} / {}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )
+}
+fn report(dir: &std::path::Path, location: &str) {
+    if fs::create_dir_all(dir).is_ok() {
+        let now = chrono::Local::now();
+        let _ = fs::write(
+            dir.join(format!("panic-{}.txt", now.timestamp_millis())),
+            format!(
+                "{} · {} · {location}",
+                now.format("%Y-%m-%d %H:%M:%S"),
+                build()
+            ),
+        );
+    }
+}
+#[derive(Default)]
+struct Probe {
+    pending: bool,
+    result: String,
+    ok: bool,
+}
+#[derive(Default)]
+pub(super) struct Monitor {
+    dir: Option<PathBuf>,
+    logging: bool,
+    logs: VecDeque<String>,
+    crashes: Vec<String>,
+    tab: usize,
+    taps: u8,
+    last: Option<Instant>,
+    changed: Option<Instant>,
+    results: [Probe; 3],
+    probe: bool,
+    verified: bool,
+    mem: String,
+    sample: Option<Instant>,
+}
+impl Monitor {
+    pub(super) fn reset_network(&mut self) {
+        self.results = Default::default();
+    }
+    pub fn new(opts: &Options, smoke: bool) -> Self {
+        opts.install_route();
+        let dir = if smoke {
+            std::env::var_os("NERI_DRAG_TEST").map(PathBuf::from)
+        } else {
+            state_file().and_then(|p| p.parent().map(PathBuf::from))
+        }
+        .map(|p| p.join("diagnostics"));
+        if !smoke && let Some(path) = dir.clone() {
+            let old = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                // Panic payloads can contain request URLs, user data, or tokens.
+                if let Some(loc) = info.location() {
+                    let file = loc.file().rsplit(['/', '\\']).next().unwrap_or("unknown");
+                    report(&path, &format!("{file}:{}", loc.line()));
+                }
+                old(info)
+            }));
+        }
+        let mut m = Self {
+            dir,
+            logging: opts.logging,
+            ..Default::default()
+        };
+        m.record(build());
+        m
+    }
+    pub fn record(&mut self, event: String) {
+        let line = format!("{}  {event}", chrono::Local::now().format("%H:%M:%S"));
+        if self.logging
+            && let Some(dir) = &self.dir
+        {
+            let write = || -> std::io::Result<()> {
+                fs::create_dir_all(dir)?;
+                let path = dir.join("client.log");
+                if path.metadata().is_ok_and(|m| m.len() >= 1024 * 1024) {
+                    fs::rename(&path, dir.join("previous.log"))?
+                }
+                writeln!(
+                    fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)?,
+                    "{line}"
+                )
+            };
+            if write().is_err() {
+                self.logs.push_front("日志文件写入失败".into())
+            }
+        }
+        self.logs.push_front(line);
+        self.logs.truncate(200);
+    }
+    fn refresh(&mut self) {
+        self.crashes.clear();
+        let Some(dir) = &self.dir else { return };
+        let mut paths: Vec<_> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|f| {
+                let name = f.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("panic-")
+                    && name.ends_with(".txt")
+                    && f.file_type().is_ok_and(|t| t.is_file())
+                    && f.metadata().is_ok_and(|m| m.len() < 2048)
+            })
+            .map(|f| f.path())
+            .collect();
+        paths.sort();
+        self.crashes = paths
+            .iter()
+            .rev()
+            .take(50)
+            .filter_map(|p| fs::read_to_string(p).ok())
+            .collect();
+    }
+    fn test(&mut self, i: usize, smoke: bool, cx: &mut Context<Player>) {
+        if self.results[i].pending {
+            return;
+        }
+        self.results[i] = Probe {
+            pending: true,
+            ..Default::default()
+        };
+        let url = if smoke && std::env::var_os("NERI_DEBUG_ONLINE").is_none() {
+            format!(
+                "http://127.0.0.1:{}/probe/{i}",
+                std::env::var("NERI_TEST_PORT").unwrap()
+            )
+        } else {
+            format!("https://{}/", HOSTS[i].1)
+        };
+        let generation = neri_platform::api::network::generation();
+        cx.spawn(async move |this, cx| {
+            let (ok, result) = cx
+                .background_executor()
+                .spawn(async move {
+                    let at = Instant::now();
+                    let run = || -> Result<_, String> {
+                        let client = routing::transport(HOSTS[i].1, 7, |b| {
+                            b.redirect(reqwest::redirect::Policy::none())
+                        })?;
+                        cloud::runtime()?
+                            .block_on(client.send(|c| c.get(&url)))
+                            .map(|r| r.status())
+                            .map_err(|e| {
+                                if e.is_timeout() {
+                                    "超时".into()
+                                } else {
+                                    "连接失败".into()
+                                }
+                            })
+                    };
+                    let (ok, text) = match run() {
+                        Ok(code) => (
+                            code.is_success() || code.is_redirection(),
+                            format!("HTTP {}", code.as_u16()),
+                        ),
+                        Err(e) => (false, e),
+                    };
+                    (ok, format!("{text} · {} ms", at.elapsed().as_millis()))
+                })
+                .await;
+            let _ = this.update(cx, |p, cx| {
+                if generation != neri_platform::api::network::generation() {
+                    return;
+                }
+                let m = &mut p.shell.as_mut().unwrap().diagnostics;
+                m.record(format!("{} · {result}", HOSTS[i].0));
+                m.results[i] = Probe {
+                    ok,
+                    result,
+                    pending: false,
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+impl Player {
+    pub(super) fn system_action(&mut self, op: Op, cx: &mut Context<Self>) {
+        let s = self.shell.as_mut().unwrap();
+        let m = &mut s.diagnostics;
+        let prefs = &mut s.state.system;
+        match op {
+            Op::Tap => {
+                if prefs.developer {
+                    return self.act(Go(Page::Debug), cx);
+                }
+                if m.last.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+                    m.taps = 0
+                }
+                m.last = Some(Instant::now());
+                m.taps += 1;
+                if m.taps < 7 {
+                    return;
+                }
+                m.taps = 0;
+                prefs.developer = true;
+                m.record("开发者模式已开启".into());
+            }
+            Op::Hide => {
+                prefs.developer = false;
+                s.save();
+                return self.act(Preferences(Tab::About), cx);
+            }
+            Op::Direct => {
+                if !prefs.proxy.is_empty() {
+                    return;
+                }
+                prefs.direct = !prefs.direct;
+                m.record(format!("HTTP 直连 · {}", prefs.direct));
+                s.route_changed();
+                return;
+            }
+            Op::Endpoint(proxy, value) => {
+                s.change_endpoint(proxy, value);
+                return;
+            }
+            Op::Economy => prefs.economy = !prefs.economy,
+            Op::Logging => {
+                prefs.logging = !prefs.logging;
+                m.logging = prefs.logging;
+                m.record(format!("文件日志 · {}", prefs.logging))
+            }
+            Op::CopyBuild | Op::CopyLogs => {
+                let value = if matches!(op, Op::CopyBuild) {
+                    build()
+                } else {
+                    m.logs.iter().cloned().collect::<Vec<_>>().join("\n")
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(value));
+                return;
+            }
+            Op::ClearLogs => {
+                m.logs.clear();
+                return;
+            }
+            Op::Refresh => {
+                m.refresh();
+                return;
+            }
+            Op::OpenDir => {
+                if let Some(path) = &m.dir
+                    && fs::create_dir_all(path).is_ok()
+                {
+                    cx.reveal_path(path);
+                } else {
+                    s.status = "无法打开日志目录".into()
+                }
+                return;
+            }
+            Op::ClearCache => {
+                s.home.browse.clear_cache();
+                m.record("释放首页封面缓存".into());
+                return;
+            }
+            Op::Section(i) => {
+                m.tab = i;
+                m.changed = Some(Instant::now());
+                if i == 3 {
+                    m.refresh()
+                }
+                return;
+            }
+            Op::Test(index) => {
+                for i in 0..3 {
+                    if index == 3 || index == i {
+                        m.test(i, s.smoke, cx)
+                    }
+                }
+                return;
+            }
+        }
+        s.save()
+    }
+}
+impl Shell {
+    pub(super) fn system_card(&self, icon: u8, title: &str, desc: String, controls: Div) -> Div {
+        row()
+            .gap_3()
+            .min_h(px(72.))
+            .px_4()
+            .py_3()
+            .rounded(px(16.))
+            .when(!self.state.has_glass(), |d| d.bg(rgb(self.state.card())))
+            .children(self.state.glass_layer(16.))
+            .child(symbol(icon, 22.).text_color(rgb(self.state.accent())))
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(div().truncate().child(title.to_owned()))
+                    .child(div().text_size(px(13.)).opacity(0.68).child(desc)),
+            )
+            .child(controls.flex_none())
+    }
+    fn network_view(&self, cx: &mut Context<Player>) -> Div {
+        let mut root = column().gap_3().child(
+            row()
+                .child("平台连通性")
+                .child(div().flex_1())
+                .child(button("全部测试", true, System(Op::Test(3)), cx)),
+        );
+        for (i, (name, host)) in HOSTS.iter().enumerate() {
+            let p = &self.diagnostics.results[i];
+            let status = if p.pending {
+                "检测中…"
+            } else if p.result.is_empty() {
+                "未测试"
+            } else {
+                &p.result
+            };
+            root = root.child(
+                self.system_card(
+                    [1, 2, 14][i],
+                    name,
+                    host.to_string(),
+                    row()
+                        .child(
+                            div()
+                                .text_sm()
+                                .when(!p.result.is_empty(), |d| {
+                                    d.text_color(rgb(if p.ok { 0x399c7c } else { 0xd66b60 }))
+                                })
+                                .child(status.to_owned()),
+                        )
+                        .child(button("测试", false, System(Op::Test(i)), cx)),
+                ),
+            );
+        }
+        root
+    }
+    pub(super) fn system_view(&self, cx: &mut Context<Player>) -> Div {
+        let m = &self.diagnostics;
+        let root = column().gap_3();
+        match self.settings.tab {
+            Tab::Network => root.child(self.route_view(cx)).child(self.network_view(cx)),
+            Tab::Together => root
+                .children(
+                    ["服务器地址", "昵称"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, title)| {
+                            self.system_card(
+                                if i == 0 { 54 } else { 36 },
+                                title,
+                                self.room.fields[i].clone(),
+                                button("编辑", false, Edit(input::Kind::Room(i)), cx),
+                            )
+                        }),
+                )
+                .child(self.system_card(
+                    36,
+                    "房间状态",
+                    self.room.diagnostics(),
+                    button("进入一起听", true, Go(Page::Together), cx),
+                )),
+            Tab::Storage => root
+                .child(self.system_card(
+                    69,
+                    "首页封面缓存",
+                    format!(
+                        "估算 {:.2} MiB · 内存",
+                        self.home.browse.cache_bytes() as f64 / 1048576.
+                    ),
+                    button("释放缓存", false, System(Op::ClearCache), cx),
+                ))
+                .child(self.system_card(
+                    4,
+                    "已下载文件",
+                    format!(
+                        "{} 首 · {:.2} MiB",
+                        self.files.metadata.len(),
+                        self.files.metadata.values().map(|v| v.0).sum::<u64>() as f64 / 1048576.
+                    ),
+                    button("管理", false, Go(Page::Downloads), cx),
+                )),
+            Tab::Performance => root.child(self.system_card(
+                29,
+                "诊断目录",
+                "原生客户端日志和崩溃记录".into(),
+                button("打开目录", false, System(Op::OpenDir), cx),
+            )),
+            Tab::About => {
+                let dev = self.state.system.developer;
+                let note = if dev {
+                    "开发者模式 · 点击进入调试".into()
+                } else if m.taps >= 4 {
+                    format!("再点击 {} 次开启开发者模式", 7 - m.taps)
+                } else {
+                    "Desktop · 原生测试版".into()
+                };
+                let mut title = self
+                    .system_card(1, "NeriPlayer Desktop", note, div().child(symbol(41, 20.)))
+                    .relative()
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|p, _, _, cx| p.act(System(Op::Tap), cx)),
+                    );
+                if m.probe {
+                    title = title
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                |b: Bounds<Pixels>, _, _, _| {
+                                    println!(
+                                        "DRAG_READY {} {}",
+                                        f32::from(b.origin.x) + 36.,
+                                        f32::from(b.origin.y) + 30.
+                                    )
+                                },
+                            )
+                            .absolute()
+                            .inset_0()
+                            .size_full(),
+                        )
+                        .on_mouse_move(|_, _, _| println!("DRAG_HOVER"));
+                }
+                root.child(title)
+                    .child(self.system_card(
+                        47,
+                        "构建版本",
+                        build(),
+                        button("复制", false, System(Op::CopyBuild), cx),
+                    ))
+                    .children(
+                        [
+                            ("GitHub", "https://github.com/cwuom/NeriPlayer-Desktop"),
+                            ("FFmpeg", "https://ffmpeg.org/legal.html"),
+                        ]
+                        .into_iter()
+                        .map(|(name, url)| {
+                            self.system_card(30, name, url.into(), symbol(41, 20.))
+                                .cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(url))
+                        }),
+                    )
+                    .when(dev, |d| {
+                        d.child(self.system_card(
+                            39,
+                            "调试",
+                            "运行状态、网络与诊断记录".into(),
+                            button("打开", true, Go(Page::Debug), cx),
+                        ))
+                    })
+            }
+            _ => root,
+        }
+    }
+    pub(super) fn debug_view(
+        &mut self,
+        uptime: Duration,
+        win: &mut Window,
+        cx: &mut Context<Player>,
+    ) -> Div {
+        let m = &mut self.diagnostics;
+        if m.tab == 0 {
+            if m.sample
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+            {
+                m.sample = Some(Instant::now());
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+                m.mem = fs::read_to_string("/proc/self/status")
+                    .ok()
+                    .and_then(|s| {
+                        s.lines().find_map(|l| {
+                            l.strip_prefix("VmRSS:")?
+                                .split_whitespace()
+                                .next()?
+                                .parse::<u64>()
+                                .ok()
+                        })
+                    })
+                    .map_or_else(|| "不可用".into(), |kb| format!("{} MiB", kb / 1024));
+            }
+        }
+        let t = m
+            .changed
+            .map_or(1., |at| (at.elapsed().as_secs_f32() / 0.26).min(1.));
+        if t < 1. {
+            win.request_animation_frame()
+        }
+        let m = &self.diagnostics;
+        let f = chrome::ease(t, [0.2, 0., 0., 1.]);
+        let content = column().gap_3().pt(px(12. * (1. - f))).opacity(f);
+        let content = match m.tab {
+            0 => content
+                .child(self.system_card(
+                    47,
+                    "构建信息",
+                    build(),
+                    button("复制", false, System(Op::CopyBuild), cx),
+                ))
+                .child(self.system_card(
+                    9,
+                    "运行状态",
+                    format!(
+                        "运行 {} 分 {} 秒 · 常驻内存 {}",
+                        uptime.as_secs() / 60,
+                        uptime.as_secs() % 60,
+                        m.mem
+                    ),
+                    div(),
+                ))
+                .child(self.system_card(
+                    5,
+                    "媒体库",
+                    format!(
+                        "{} 首 · {} 个本地歌单 · 网易云{}",
+                        self.tracks.len(),
+                        self.state.lists.len(),
+                        if self.cloud.signed_in() {
+                            "已登录"
+                        } else {
+                            "未登录"
+                        }
+                    ),
+                    div(),
+                )),
+            1 => content.child(self.network_view(cx)),
+            2 => content
+                .child(
+                    row()
+                        .child(format!("最近 {} 条", m.logs.len()))
+                        .child(button("复制", false, System(Op::CopyLogs), cx))
+                        .child(button("清空视图", false, System(Op::ClearLogs), cx)),
+                )
+                .children(m.logs.iter().map(|l| div().text_sm().child(l.clone()))),
+            3 => content
+                .child(
+                    row()
+                        .child(format!("{} 条原生崩溃记录", m.crashes.len()))
+                        .child(button("刷新", false, System(Op::Refresh), cx)),
+                )
+                .children(m.crashes.iter().map(|l| div().text_sm().child(l.clone()))),
+            _ => content.child(self.system_card(
+                36,
+                "房间连接",
+                self.room.diagnostics(),
+                button("房间设置", false, Preferences(Tab::Together), cx),
+            )),
+        };
+        column()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .p_8()
+            .gap_5()
+            .child(
+                row()
+                    .child(icon_button(42, false, Preferences(Tab::About), cx))
+                    .child(
+                        div()
+                            .text_size(px(28.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("调试"),
+                    )
+                    .child(div().flex_1())
+                    .child(button("隐藏开发者模式", false, System(Op::Hide), cx)),
+            )
+            .child(
+                row().id("debug-tabs").overflow_x_scroll().children(
+                    ["概览", "网络", "日志", "崩溃记录", "一起听"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, n)| {
+                            button(n, m.tab == i, System(Op::Section(i)), cx).flex_none()
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .id(("debug-panel", m.tab))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(content),
+            )
+    }
+}
+impl Player {
+    pub(super) fn verify_system(&mut self, cx: &mut Context<Self>) {
+        for (key, tab) in [
+            ("房间身份", Tab::Together),
+            ("下载目录", Tab::Downloads),
+            ("缩略图", Tab::Storage),
+            ("系统代理", Tab::Network),
+            ("低性能", Tab::Performance),
+            ("开发者", Tab::About),
+        ] {
+            assert!(settings::results(key).next().unwrap().0 == tab);
+            self.act(Preferences(tab), cx);
+        }
+        self.act(System(Op::Logging), cx);
+        self.act(System(Op::Economy), cx);
+        self.act(System(Op::Direct), cx);
+        self.act(Files(downloads::Op::Parallel(1)), cx);
+        self.act(Edit(input::Kind::Room(1)), cx);
+        self.shell.as_mut().unwrap().field.value = "MateBook".into();
+        self.act(Submit, cx);
+        let s = self.shell.as_mut().unwrap();
+        assert!(!s.state.animate_background() && s.state.dynamic && routing::direct());
+        assert_eq!(s.state.system.room.as_ref().unwrap()[1], "MateBook");
+        report(s.diagnostics.dir.as_ref().unwrap(), "fixture.rs:24");
+        self.act(System(Op::Section(3)), cx);
+        assert_eq!(self.shell.as_ref().unwrap().diagnostics.crashes.len(), 1);
+        self.act(System(Op::Section(0)), cx);
+        self.act(Go(Page::Debug), cx);
+        assert!(self.shell.as_ref().unwrap().page == Page::Settings);
+        println!(
+            "PASS six searchable settings, nickname, direct requests, static background, isolated panic report and locked debug route"
+        );
+    }
+    pub(super) fn system_ready(&mut self, cx: &mut Context<Self>) -> bool {
+        let s = self.shell.as_mut().unwrap();
+        let m = &mut s.diagnostics;
+        if m.verified {
+            return true;
+        }
+        if s.page == Page::Settings {
+            m.probe = true;
+            return false;
+        }
+        assert!(s.page == Page::Debug && s.state.system.developer);
+        if m.tab == 0 {
+            if m.sample.is_none() {
+                return false;
+            }
+            assert!(m.mem.ends_with("MiB"));
+            self.act(System(Op::Section(1)), cx);
+            self.act(System(Op::Test(3)), cx);
+            return false;
+        }
+        if m.results.iter().any(|p| p.pending)
+            || m.changed.is_some_and(|t| t.elapsed().as_millis() < 320)
+        {
+            return false;
+        }
+        if std::env::var_os("NERI_DEBUG_ONLINE").is_none() {
+            assert_eq!(m.results.each_ref().map(|p| p.ok), [true, false, true]);
+        }
+        println!(
+            "PASS Wayland developer unlock, live RSS, three HTTP probes {:?}",
+            m.results.each_ref().map(|p| &p.result)
+        );
+        m.verified = true;
+        if let Ok(mode) = std::env::var("NERI_SYSTEM_TAB") {
+            let tab = match mode.as_str() {
+                "downloads" => Tab::Downloads,
+                "storage" => Tab::Storage,
+                "about" => Tab::About,
+                "network" => Tab::Network,
+                "room" => Tab::Together,
+                _ => Tab::Performance,
+            };
+            self.act(Preferences(tab), cx);
+            return false;
+        }
+        true
+    }
+}

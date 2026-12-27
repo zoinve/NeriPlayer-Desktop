@@ -429,7 +429,7 @@ describe('shared parser wiring', () => {
     const viewSource = readFileSync(
       new URL('../../../views/YouTubePlaylistView.vue', import.meta.url),
       'utf8',
-    )
+    ).replace(/\r\n/g, '\n')
     expect(viewSource).toMatch(/parseYouTubePlaylistDetailTracks/)
     expect(viewSource).toMatch(/parseYouTubePlaylistMeta/)
     // 确认清空时删掉旧缓存，重开不能恢复已删除的曲目

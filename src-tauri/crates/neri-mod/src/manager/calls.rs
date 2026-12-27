@@ -126,7 +126,8 @@ impl Mods {
 
     /// 只告诉一个模组，它没在运行就算了
     pub fn tell(&self, mod_id: &str, name: &str, value: &RawValue) {
-        if self.allowed(mod_id, name).is_ok() {
+        // Closing an existing view must still release its timers after ui.page is revoked.
+        if name == "page.close" || self.allowed(mod_id, name).is_ok() {
             self.runtime.emit_if_running(mod_id, name, value);
         }
     }

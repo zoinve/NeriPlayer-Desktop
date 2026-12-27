@@ -699,7 +699,7 @@ onMounted(() => {
           @contextmenu="openResultMenu($event, item)"
         >
           <div class="result-cover" :class="{ round: item.kind === 'artist' }">
-            <BilibiliCoverImage v-if="item.cover_url" :src="item.cover_url" :thumbnail="[88, 88]" loading="lazy">
+            <BilibiliCoverImage v-if="item.cover_url" :src="item.cover_url" :thumbnail="[88, 88]" :netease-size="128" loading="lazy">
               <span class="material-symbols-rounded filled">{{ item.kind === 'song' ? 'music_note' : item.kind === 'artist' ? 'person' : 'queue_music' }}</span>
             </BilibiliCoverImage>
             <span v-else class="material-symbols-rounded filled">{{ item.kind === 'song' ? 'music_note' : item.kind === 'artist' ? 'person' : 'queue_music' }}</span>

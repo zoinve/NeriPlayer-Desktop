@@ -74,7 +74,7 @@ export function platformPlayHistoryTarget(track: TrackInfo): PlatformPlayHistory
 }
 
 /**
- * 网易云和自建服务器只认一次像样的收听：至少听 30 秒；短歌播完且听过一半也算，
+ * 自建服务器只认一次像样的收听：至少听 30 秒；短歌播完且听过一半也算，
  * 来回切歌产生的几秒试听不上报，避免污染听歌排行
  */
 export function shouldScrobble(event: ReportEvent): event is Extract<ReportEvent, { kind: 'finished' }> {
@@ -318,7 +318,7 @@ export class PlatformPlayHistoryReporter {
 
   private dispatchNetease(event: ReportEvent): void {
     const target = platformPlayHistoryTarget(event.song)
-    if (target?.platform !== 'netease' || !shouldScrobble(event)) return
+    if (target?.platform !== 'netease' || event.kind !== 'finished' || event.listenedMs < 1_000) return
     const request: NeteaseScrobbleRequest = {
       songId: target.songId,
       listenedSec: Math.floor(event.listenedMs / 1000),

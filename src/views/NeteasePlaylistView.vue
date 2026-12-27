@@ -46,6 +46,33 @@ const route = useRoute()
 const router = useRouter()
 const player = usePlayerStore()
 const { onTrackClick, onTrackDoubleClick } = useTrackActivation()
+import { useRecommendStore } from '@/stores/recommend'
+import { useToastStore } from '@/stores/toast'
+const playlistBusy = ref(false)
+const membership = ref<'owner' | 'subscribed' | 'other' | null>(null)
+if (!props.isCloud && !props.isAlbum) onNeteaseAccountChanged(() => {
+  membership.value = null
+  void loadDetail()
+})
+async function changePlaylist(track?: TrackInfo) {
+  const id = Number(route.params.id)
+  if (!membership.value || playlistBusy.value || !auth.netease.loggedIn) return
+  const recommend = useRecommendStore()
+  const toast = useToastStore()
+  playlistBusy.value = true
+  try {
+    if (track && membership.value === 'owner') {
+      await recommend.changeCloudTracks(id, [Number(track.id.split(':')[1])], 'remove')
+      toast.success(t('library.removed_from_playlist'))
+      if (Number(route.params.id) === id) await loadDetail()
+    } else if (!track && membership.value !== 'owner') {
+      const subscribe = membership.value !== 'subscribed'
+      await recommend.setPlaylistSubscribed(id, subscribe)
+      if (Number(route.params.id) === id && membership.value) membership.value = subscribe ? 'subscribed' : 'other'
+    }
+  } catch (error) { toast.error(String(error)) }
+  finally { playlistBusy.value = false }
+}
 const auth = useAuthStore()
 const downloadStore = useDownloadStore()
 const { t, locale } = useI18n()
@@ -214,6 +241,7 @@ async function loadDetail() {
   const id = Number(route.params.id)
   if (!id) return
 
+  membership.value = null
   const cacheKey = detailCacheKey(id)
   isLoading.value = true
   error.value = null
@@ -256,6 +284,12 @@ async function loadDetail() {
       cached?.markFresh()
       detailIncomplete.value = dig(data, '_neriTracksIncomplete') === true
       const pl = asRecord(dig(data, 'playlist')) ?? {}
+      const owner = String(pl.userId ?? dig(pl, 'creator', 'userId') ?? '')
+      if (auth.netease.loggedIn && owner && auth.netease.accountId && cacheKey === detailCacheKey(id) && Number(route.params.id) === id) {
+        membership.value = owner === auth.netease.accountId
+          ? (Number(pl.specialType) === 5 ? null : 'owner')
+          : (pl.subscribed ? 'subscribed' : 'other')
+      }
       playlistName.value = String(pl.name || '')
       coverUrl.value = resolveNeteaseCover(pl.coverImgUrl, pl.picUrl, pl.cover)
       trackCount.value = Number(pl.trackCount) || 0
@@ -439,6 +473,7 @@ async function handleTrackDownload(track: TrackInfo) {
 const trackMenuItems = computed<ContextMenuItem[]>(() => {
   const track = trackMenu.value.track
   return [
+    ...(membership.value === 'owner' ? [createContextMenuItem(t('library.remove_from_playlist'), { id: 'remove-cloud', icon: 'playlist_remove' })] : []),
     createContextMenuItem(t('common.multi_select'), { id: 'select', icon: 'checklist' }),
     createContextMenuItem(t('player.play_next'), { id: 'play-next', icon: 'queue_play_next' }),
     createContextMenuItem(t('player.add_to_queue'), { id: 'add-to-queue', icon: 'add_to_queue' }),
@@ -459,6 +494,10 @@ function handleTrackMenuClick(item: ContextMenuActionItem) {
   if (!track) return
 
   switch (item.id) {
+    case 'remove-cloud':
+      closeTrackMenu()
+      void changePlaylist(track)
+      break
     case 'select':
       closeTrackMenu()
       enterSelectionMode(track)
@@ -541,6 +580,9 @@ onMounted(() => {
           </p>
           <ExpandableText v-if="description" class="hero-desc" :text="description" :lines="2" />
           <div class="hero-actions">
+            <button v-if="membership && membership !== 'owner'" class="action-btn" :disabled="playlistBusy" @click="changePlaylist()">
+              {{ t(membership === 'subscribed' ? 'library.unsubscribe_playlist' : 'library.subscribe_playlist') }}
+            </button>
             <button class="play-all-btn" :disabled="!canPlayWholeList" @click="playAll">
               <span class="material-symbols-rounded filled">play_arrow</span>
               {{ t('player.play_all') }}
@@ -633,6 +675,7 @@ onMounted(() => {
             <BilibiliCoverImage
               v-if="track.coverUrl || (props.isAlbum && coverUrl)"
               :src="track.coverUrl || coverUrl"
+              :netease-size="128"
               loading="lazy"
             />
             <span v-else class="material-symbols-rounded filled">music_note</span>

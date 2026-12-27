@@ -27,6 +27,28 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+import { useAuthStore } from '@/stores/auth'
+import { useRecommendStore } from '@/stores/recommend'
+const auth = useAuthStore()
+const recommend = useRecommendStore()
+function cloudTargets() {
+  return (recommend.userPlaylists.netease ?? []).filter(p => p.ownerId === auth.netease.accountId && !p.subscribed && p.specialType !== 5)
+}
+function allNetease() {
+  const tracks = targetTracks()
+  return tracks.length > 0 && tracks.every(track => /^netease:\d+$/.test(track.id))
+}
+async function addCloud(playlistId: number) {
+  if (isSubmitting.value || !allNetease()) return
+  isSubmitting.value = true
+  try {
+    const songIds = targetTracks().map(track => Number(track.id.split(':')[1]))
+    await recommend.changeCloudTracks(playlistId, songIds, 'add')
+    toast.success(t('library.added_to_playlist'))
+    close()
+  } catch (error) { toast.error(String(error)) }
+  finally { isSubmitting.value = false }
+}
 const toast = useToastStore()
 const systemPlaylistLabels = () => ({ favorites: t('library.liked_songs'), localFiles: t('library.local_files') })
 
@@ -68,6 +90,7 @@ watch(() => props.open, async (isOpen) => {
   if (isOpen) {
     showCreateInput.value = false
     newName.value = ''
+    if (auth.netease.loggedIn && allNetease()) void recommend.fetchUserPlaylists('netease')
     void loadPlaylists()
   }
 })
@@ -205,6 +228,10 @@ onMounted(() => {
             </button>
           </div>
 
+          <details v-if="auth.netease.loggedIn && allNetease() && cloudTargets().length" class="atp-list">
+            <summary>{{ t('library.add_to_netease_playlist') }}</summary>
+            <button v-for="pl in cloudTargets()" :key="pl.id" class="atp-item" :disabled="isSubmitting" @click="addCloud(Number(pl.id))">{{ pl.name }}</button>
+          </details>
           <ModAddTargets :tracks="targetTracks()" @done="close" />
 
           <!-- 歌单列表 -->

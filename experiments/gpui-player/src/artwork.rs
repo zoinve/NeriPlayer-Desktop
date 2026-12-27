@@ -1,0 +1,237 @@
+use image::{ImageReader, RgbaImage};
+use std::{io::Cursor, sync::Arc};
+pub struct Cover {
+    pub image: Arc<gpui::RenderImage>,
+    pub colors: [[f32; 4]; 5],
+}
+const MAX: usize = 12 * 1024 * 1024;
+pub fn local(path: Option<&str>) -> Option<Cover> {
+    let path = path?;
+    if std::fs::metadata(path).ok()?.len() > MAX as u64 {
+        return None;
+    }
+    decode(&std::fs::read(path).ok()?)
+}
+pub(crate) fn address(raw: &str) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || ![
+            ".music.126.net",
+            ".hdslb.com",
+            ".ytimg.com",
+            ".googleusercontent.com",
+            ".ggpht.com",
+        ]
+        .iter()
+        .any(|suffix| url.host_str().is_some_and(|h| h.ends_with(suffix)))
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    url.set_scheme("https").ok()?;
+    if url.host_str()?.ends_with(".music.126.net") {
+        url.set_query(Some("param=680y680"));
+    }
+    Some(url)
+}
+pub fn remote(raw: &str) -> Option<Cover> {
+    remote_size(raw, 680)
+}
+pub fn thumbnail(raw: &str, size: u32) -> Option<Arc<gpui::RenderImage>> {
+    address(raw)?;
+    Some(remote_size(raw, size)?.image)
+}
+fn remote_size(raw: &str, size: u32) -> Option<Cover> {
+    use neri_platform::api::subsonic::{cover::CoverReference, resource};
+    let url = if CoverReference::parse(raw).is_some() {
+        raw.to_owned()
+    } else {
+        let mut url = address(raw)?;
+        if url.host_str()?.ends_with(".music.126.net") {
+            url.set_query(Some(&format!("param={size}y{size}")));
+        }
+        url.to_string()
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    let bytes = rt.block_on(async {
+        let client = crate::shell::http()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(9))
+            .build()
+            .ok()?;
+        let mut res = resource::get(&client, &url, |r| r)
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = res.chunk().await.ok()? {
+            if bytes.len() + chunk.len() > MAX {
+                return None;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Some(bytes)
+    })?;
+    decode_size(&bytes, size)
+}
+fn decode(data: &[u8]) -> Option<Cover> {
+    decode_size(data, 680)
+}
+fn decode_size(data: &[u8], size: u32) -> Option<Cover> {
+    let mut reader = ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(100 * 1024 * 1024);
+    reader.limits(limits);
+    let pic =
+        reader
+            .decode()
+            .ok()?
+            .resize_to_fill(size, size, image::imageops::FilterType::Triangle);
+    Some(Cover {
+        colors: palette(&pic.thumbnail(64, 64).into_rgba8()),
+        image: crate::controls::texture(pic.into_rgba8()),
+    })
+}
+type Rgb = [f32; 3];
+fn hsl([r, g, b]: Rgb) -> Rgb {
+    let hi = r.max(g).max(b);
+    let lo = r.min(g).min(b);
+    let d = hi - lo;
+    let l = (hi + lo) / 2.;
+    if d == 0. {
+        return [0., 0., l];
+    }
+    let h = if hi == r {
+        (g - b) / d
+    } else if hi == g {
+        2. + (b - r) / d
+    } else {
+        4. + (r - g) / d
+    };
+    [h.rem_euclid(6.), d / (1. - (2. * l - 1.).abs()), l]
+}
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+// Dark-mode role weights from src/utils/paletteExtractor.ts.
+fn soften(raw: Rgb, base: Rgb, i: usize) -> [f32; 4] {
+    let [h, s, _] = hsl(raw);
+    let [bh, bs, _] = hsl(base);
+    let d = (h - bh).abs();
+    let conflict = d.min(6. - d) * 60. > 105. && s > 0.28 && bs > 0.2;
+    let anchor = if conflict {
+        [0.08, 0.18, 0.24, 0.42, 0.2]
+    } else {
+        [0.08, 0.04, 0.08, 0.22, 0.2]
+    };
+    let [h, s, l] = hsl(mix(raw, base, anchor[i]));
+    let floor = if i == 1 {
+        0.3
+    } else if s < 0.05 {
+        0.
+    } else if i == 3 {
+        0.1
+    } else {
+        0.14
+    };
+    let s = (s * [0.94, 1.14, 1.02, 0.76, 0.96][i]).clamp(floor, if i == 1 { 0.7 } else { 0.64 });
+    let l = (l + ([0.34, 0.48, 0.62, 0.18, 0.46][i] - l) * [0.18, 0.18, 0.24, 0.34, 0.2][i])
+        .clamp(0.12, 0.66);
+    let channel = |n: f32| {
+        let k = (n + h * 2.) % 12.;
+        (255. * (l - s * l.min(1. - l) * (k - 3.).min(9. - k).clamp(-1., 1.))).round()
+    };
+    [channel(0.), channel(8.), channel(4.), 1.]
+}
+fn palette(image: &RgbaImage) -> [[f32; 4]; 5] {
+    let mut pixels = image
+        .pixels()
+        .filter(|p| p[3] >= 8)
+        .map(|p| [p[0], p[1], p[2]])
+        .collect::<Vec<_>>();
+    if pixels.is_empty() {
+        pixels.push([60, 56, 80]);
+    }
+    let mut buckets = vec![pixels];
+    while buckets.len() < 16 {
+        let Some((spread, index, ch)) = buckets
+            .iter()
+            .enumerate()
+            .flat_map(|(i, v)| {
+                (0..3).map(move |c| {
+                    let (lo, hi) = v
+                        .iter()
+                        .fold((255u8, 0u8), |(a, b), p| (a.min(p[c]), b.max(p[c])));
+                    ((hi - lo) as usize * v.len(), i, c)
+                })
+            })
+            .max()
+        else {
+            break;
+        };
+        if spread == 0 {
+            break;
+        }
+        let v = &mut buckets[index];
+        v.sort_unstable_by_key(|p| p[ch]);
+        let rest = v.split_off(v.len() / 2);
+        buckets.push(rest);
+    }
+    let colors = buckets
+        .iter()
+        .map(|v| {
+            let rgb: Rgb = std::array::from_fn(|i| {
+                v.iter().map(|p| p[i] as f32).sum::<f32>() / (v.len() as f32 * 255.)
+            });
+            (rgb, v.len())
+        })
+        .collect::<Vec<_>>();
+    let &(base, n) = colors.iter().max_by_key(|v| v.1).unwrap();
+    let pick = |l: f32| {
+        colors
+            .iter()
+            .max_by_key(|(c, size)| {
+                let [_, s, y] = hsl(*c);
+                ((0.24 * s - 0.52 * (l - y).abs() + 0.24 * (*size as f32 / n as f32)) * 10000.)
+                    as i32
+            })
+            .unwrap()
+            .0
+    };
+    let (accent, light, dark) = (pick(0.5), pick(0.74), pick(0.26));
+    let raw = [
+        base,
+        accent,
+        light,
+        dark,
+        mix(mix(accent, light, 0.5), base, 0.24),
+    ];
+    std::array::from_fn(|i| soften(raw[i], base, i))
+}
+pub fn verify() {
+    assert!(address("https://p1.music.126.net.invalid/1").is_none());
+    assert_eq!(
+        address("http://p1.music.126.net/a.jpg").unwrap().as_str(),
+        "https://p1.music.126.net/a.jpg?param=680y680"
+    );
+    let colors = palette(&RgbaImage::from_fn(16, 16, |x, _| {
+        if x < 8 {
+            image::Rgba([0, 0, 255, 7])
+        } else {
+            image::Rgba([255, 20, 0, 255])
+        }
+    }));
+    assert!(colors.iter().all(|c| c[0] > c[2] && c[0] <= 255.));
+    assert_ne!(colors[2], colors[3]);
+    println!("PASS bounded cover URL, alpha exclusion and five shader roles");
+}

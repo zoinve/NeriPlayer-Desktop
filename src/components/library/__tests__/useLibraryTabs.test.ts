@@ -38,14 +38,14 @@ describe('useLibraryTabs', () => {
     settings.libraryTabOrder = ['youtube_music', 'favorite']
     const { tabs } = useLibraryTabs()
     expect(tabs.value.map(tab => tab.key)).toEqual([
-      'youtube_music', 'favorite', 'local', 'my_music', 'downloads', 'netease', 'bilibili',
+      'youtube_music', 'favorite', 'netease', 'local', 'my_music', 'downloads', 'bilibili',
     ])
     expect(tabs.value[1]).toMatchObject({ label: 'library.tab_favorites', icon: 'favorite' })
   })
 
   it('opens on the first ordered tab and follows it until the user picks one', () => {
     const { activeTab } = useLibraryTabs()
-    expect(activeTab.value).toBe('local')
+    expect(activeTab.value).toBe('netease')
     // 设置读入或在设置页改了顺序：还没选过就换到新的第一个
     settings.libraryTabOrder = ['favorite']
     expect(activeTab.value).toBe('favorite')
@@ -82,7 +82,7 @@ describe('useLibraryTabs', () => {
     activeTab.value = 'favorite'
     expect(tabQuery.value).toBe('')
     tabQuery.value = 'mix'
-    activeTab.value = 'local'
+    activeTab.value = 'netease'
     expect(tabQuery.value).toBe('jay')
   })
 
@@ -91,7 +91,7 @@ describe('useLibraryTabs', () => {
     const mods = useModsStore()
     route.query = { tab: 'mod:com.example.a' }
     const { tabs, activeTab, modTab } = useLibraryTabs()
-    expect([activeTab.value, modTab.value]).toEqual(['local', null])
+    expect([activeTab.value, modTab.value]).toEqual(['netease', null])
 
     const source: ModSourceSpec = { name: '示例', icon: null, qualities: [], methods: ['playlists'], levels: [], kinds: [], tags: [], linkHosts: [], login: null }
     mods.mods = [modOf({ id: 'com.example.a', allowed: ['source'], contributions: { source } })]
@@ -113,7 +113,7 @@ describe('useLibraryTabs', () => {
     mods.mods = []
     await nextTick()
     vi.advanceTimersByTime(2_000)
-    expect(activeTab.value).toBe('local')
+    expect(activeTab.value).toBe('netease')
     vi.useRealTimers()
   })
 })

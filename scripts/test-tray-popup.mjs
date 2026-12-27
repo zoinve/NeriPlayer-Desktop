@@ -248,7 +248,7 @@ const bridgeCompiled = ts.transpileModule(bridgeSource, {
 }).outputText
 const dataUrl = text => `data:image/png;base64,${Buffer.from(text).toString('base64')}`
 
-function bridgeRuntime(url, mac = false) {
+function bridgeRuntime(url, mac = false, linux = false) {
   const requests = new Map(), timers = new Set(), intervals = new Set(), events = new Map(), snapshots = []
   const player = vue.reactive({ hasPlaybackSession: true, currentTrack: { id: '1', title: 'First song', artist: 'Artist', coverUrl: url }, positionMs: 0, livePositionMs() { return this.positionMs } })
   const settings = vue.reactive({ showMenuBarLyrics: false })
@@ -278,7 +278,7 @@ function bridgeRuntime(url, mac = false) {
     '@/stores/settings': { useSettingsStore: () => settings },
     '@/stores/currentLyrics': { useCurrentLyricsStore: () => lyrics },
     '@/stores/lyricOffset': { useLyricOffsetStore: () => offsets },
-    '@/modules/shortcuts/platform': { isMacPlatform: mac },
+    '@/modules/shortcuts/platform': { isMacPlatform: mac, isLinuxPlatform: linux },
     '@/modules/desktopLyrics/timeline': lyricTimeline,
     '@/modules/desktopLyrics/bridge': { desktopLyricsOpen: vue.ref(false) },
     '@/utils/trackCover': trackCoverModule,
@@ -300,6 +300,7 @@ function bridgeRuntime(url, mac = false) {
   let stop = () => {}
   return {
     player, snapshots, settings, lyrics, offsets, events,
+    get requestedCovers() { return [...requests.keys()] },
     get consumers() { return consumers },
     tick() { for (const callback of intervals) callback() },
     prepare: source => cache.resolve(source),
@@ -324,6 +325,22 @@ function bridgeRuntime(url, mac = false) {
     },
   }
 }
+
+await test('Linux native tray updates track text without fetching or sending cover art', async () => {
+  const bridge = bridgeRuntime('https://p1.music.126.net/0.jpg?param=300y300', false, true)
+  bridge.start()
+  try {
+    for (let i = 1; i <= 20; i++) {
+      bridge.player.currentTrack = {
+        id: String(i), title: `Track ${i}`, artist: 'Artist',
+        coverUrl: `https://p1.music.126.net/${i}.jpg?param=640y640`,
+      }
+      await bridge.flush()
+      assert.deepEqual(bridge.snapshots.at(-1).track, { title: `Track ${i}`, artist: 'Artist', coverUrl: '' })
+    }
+    assert.deepEqual(bridge.requestedCovers, [])
+  } finally { bridge.stop() }
+})
 
 await test('macOS menu bar lyrics load independently and follow the live playback clock and lyric offset', async () => {
   const bridge = bridgeRuntime('', true)

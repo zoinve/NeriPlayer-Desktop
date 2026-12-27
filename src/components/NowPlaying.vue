@@ -25,7 +25,7 @@ import {
 import { withUpdatedUserOffsetPayload } from '@/modules/lyrics/lyricOffset'
 import { useCurrentLyricsStore } from '@/stores/currentLyrics'
 import { useKaraokeStore } from '@/stores/neural/karaoke'
-import { isEditableTarget, isMacPlatform } from '@/modules/shortcuts/platform'
+import { isEditableTarget, isLinuxPlatform, isMacPlatform } from '@/modules/shortcuts/platform'
 import { persistTrackSyncPayload, recordLyricOverride } from '@/modules/lyrics/syncTrackPayload'
 import { useLyricOffsetStore } from '@/stores/lyricOffset'
 import HyperBackground from './background/HyperBackground.vue'
@@ -727,6 +727,7 @@ const { canViewAlbum, albumLinkLabel, openCurrentAlbum } = useTrackNavigation(sh
     <Transition name="np-background" appear>
       <HyperBackground
         v-if="!modBackground && !settings.coverBlurBg && shouldRenderDynamicBackground"
+        :max-fps="isLinuxPlatform ? (displayLyrics.length && settings.lyricBlur && settings.lyricBlurAmount > 0 ? 12 : 30) : 60"
         :playing="player.isPlaying"
         :low-performance="settings.lowPerformanceMode"
         :suspended="frameLoopSuspended"

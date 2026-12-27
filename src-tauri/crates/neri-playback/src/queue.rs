@@ -1,6 +1,7 @@
 use neri_model::{RepeatMode, TrackInfo};
 use rand::seq::SliceRandom;
 
+#[derive(Clone)]
 pub struct PlayQueue {
     pub tracks: Vec<TrackInfo>,
     pub current_index: Option<usize>,
@@ -37,8 +38,93 @@ impl PlayQueue {
         }
     }
 
+    pub fn shuffle_sequence(&self) -> &[usize] {
+        if self.shuffle { &self.shuffle_order } else { &[] }
+    }
+
+    /// Older snapshots have no order. Ignore invalid permutations instead of indexing them.
+    pub fn restore_shuffle_sequence(&mut self, order: &[usize]) {
+        if !self.shuffle || order.len() != self.tracks.len() {
+            return;
+        }
+        let mut seen = vec![false; order.len()];
+        for &i in order {
+            if i >= seen.len() || std::mem::replace(&mut seen[i], true) {
+                return;
+            }
+        }
+        if let Some(pos) = order.iter().position(|&i| Some(i) == self.current_index) {
+            self.shuffle_order = order.to_vec();
+            self.shuffle_pos = pos;
+        }
+    }
+
+    pub fn move_track(&mut self, from: usize, to: usize) {
+        if from == to || from >= self.tracks.len() || to >= self.tracks.len() {
+            return;
+        }
+        let track = self.tracks.remove(from);
+        self.tracks.insert(to, track);
+        let remap = |i| {
+            if i == from { to }
+            else if from < i && i <= to { i - 1 }
+            else if to <= i && i < from { i + 1 }
+            else { i }
+        };
+        self.current_index = self.current_index.map(remap);
+        if self.shuffle {
+            for i in &mut self.shuffle_order {
+                *i = remap(*i);
+            }
+        }
+    }
+
+    pub fn remove_inactive(&mut self, index: usize) {
+        if index >= self.tracks.len() || self.current_index == Some(index) {
+            return;
+        }
+        self.tracks.remove(index);
+        let remap = |i: usize| i - usize::from(i > index);
+        self.current_index = self.current_index.map(remap);
+        if self.shuffle {
+            self.shuffle_order.retain(|&i| i != index);
+            for (pos, i) in self.shuffle_order.iter_mut().enumerate() {
+                *i = remap(*i);
+                if Some(*i) == self.current_index {
+                    self.shuffle_pos = pos;
+                }
+            }
+        }
+    }
+
     pub fn current(&self) -> Option<&TrackInfo> {
         self.current_index.and_then(|i| self.tracks.get(i))
+    }
+
+    /// Insert an ordered group without reshuffling the already played or pending songs.
+    pub fn enqueue_group(&mut self, tracks: Vec<TrackInfo>, play_next: bool) {
+        if tracks.is_empty() {
+            return;
+        }
+        let Some(current) = self.current_index.filter(|&i| i < self.tracks.len()) else {
+            self.set_tracks(tracks, 0);
+            return;
+        };
+        let at = if play_next { current + 1 } else { self.tracks.len() };
+        let count = tracks.len();
+        self.tracks.splice(at..at, tracks);
+        if self.shuffle {
+            for i in &mut self.shuffle_order {
+                if *i >= at {
+                    *i += count;
+                }
+            }
+            let pos = if play_next { self.shuffle_pos + 1 } else { self.shuffle_order.len() };
+            self.shuffle_order.splice(pos..pos, at..at + count);
+        }
+        if play_next && self.repeat_mode == RepeatMode::One {
+            self.repeat_mode = RepeatMode::All;
+        }
     }
 
     /// 前进到下一首并返回它

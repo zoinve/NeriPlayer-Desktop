@@ -159,7 +159,7 @@ fn energy(samples: &[f32]) -> f64 {
 
 /// 加汉宁窗的功率谱，已按窗能量归一。
 /// 两路实信号分别放进复数序列的实部与虚部，一次变换得到两份谱
-struct Spectrum {
+pub(crate) struct Spectrum {
     fft: Fft,
     window: Vec<f32>,
     buffer: Vec<Complex>,
@@ -168,7 +168,7 @@ struct Spectrum {
 }
 
 impl Spectrum {
-    fn new(size: usize) -> Self {
+    pub(crate) fn new(size: usize) -> Self {
         let window = (0..size)
             .map(|index| {
                 let angle = 2.0 * std::f64::consts::PI * index as f64 / size as f64;
@@ -184,7 +184,7 @@ impl Spectrum {
         }
     }
 
-    fn power(&mut self, first: &[f32], second: Option<&[f32]>) -> (&[f32], &[f32]) {
+    pub(crate) fn power(&mut self, first: &[f32], second: Option<&[f32]>) -> (&[f32], &[f32]) {
         for (index, slot) in self.buffer.iter_mut().enumerate() {
             let paired = second.map_or(0.0, |values| values[index]);
             *slot = Complex::new(first[index], paired).scale(self.window[index]);

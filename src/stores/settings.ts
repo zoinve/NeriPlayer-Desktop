@@ -301,7 +301,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   localLibrarySortDescending: false,
   showTranslation: true,
   showRomanization: false,
-  lyricBlur: true,
+  lyricBlur: false,
   lyricBlurAmount: 1.5,
   lyricEmphasisThresholdMs: LYRIC_EMPHASIS_THRESHOLD_DEFAULT_MS,
   cloudMusicOffset: 1000,
@@ -318,7 +318,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   preferWordTimedLyrics: true,
   lyricWordAlignmentEnabled: false,
   defaultLyricSource: 'automatic',
-  dynamicBackground: true,
+  dynamicBackground: false,
   colorMode: 'cover',
   audioReactive: true,
   lowPerformanceMode: false,
@@ -385,7 +385,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   karaoke: normalizeKaraokeSettings(null),
   showMenuBarLyrics: false,
   shortcutBindings: { local: {}, global: {} },
-  globalShortcutsEnabled: false,
+  globalShortcutsEnabled: true,
 }
 
 const LEGACY_KEYS: Partial<Record<SettingKey, string>> = {

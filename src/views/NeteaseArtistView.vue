@@ -69,6 +69,21 @@ const filteredTracks = computed(() => filterAndRank(query.value, tracks.value, t
 const filteredAlbums = computed(() => filterAndRank(query.value, albums.value, album =>
   [searchValue(album.name, 0), searchValue(album.publishYear, 6)]))
 
+import { useAuthStore } from '@/stores/auth'
+import { useRecommendStore } from '@/stores/recommend'
+const auth = useAuthStore()
+const recommend = useRecommendStore()
+const cloudBusy = ref(false)
+const cloudFollowed = computed(() => recommend.followedArtists.some(a => a.id === artistId.value))
+watch([() => auth.netease.loggedIn, () => auth.netease.accountId], ([loggedIn]) => {
+  if (loggedIn) void recommend.fetchFollowedArtists()
+}, { immediate: true })
+async function toggleCloudFollow() {
+  cloudBusy.value = true
+  try { await recommend.setArtistFollowed(artistId.value, !cloudFollowed.value) }
+  catch (error) { toast.error(String(error)) }
+  finally { cloudBusy.value = false }
+}
 const artistId = computed(() => Number(route.params.id) || 0)
 let generation = 0
 const { following, changing, toggle } = useArtistFavorite(computed(() => ({
@@ -301,6 +316,9 @@ onUnmounted(() => { generation++ })
               <span class="material-symbols-rounded filled">play_arrow</span>
               {{ t('player.play_all') }}
             </button>
+            <button v-if="auth.netease.loggedIn" class="artist-follow-btn" :class="{ active: cloudFollowed }" :disabled="cloudBusy || !header?.name" @click="toggleCloudFollow">
+              NetEase · {{ t(cloudFollowed ? 'library.unfollow_artist' : 'library.follow_artist') }}
+            </button>
             <button class="artist-follow-btn" :class="{ active: following }" :disabled="changing || !header?.name" @click="toggleFollow">
               <span class="material-symbols-rounded">{{ following ? 'check' : 'person_add' }}</span>
               {{ t(following ? 'player.artist_unsubscribe' : 'player.artist_subscribe') }}
@@ -356,7 +374,7 @@ onUnmounted(() => { generation++ })
             <span v-else class="index-num">{{ index + 1 }}</span>
           </div>
           <div class="track-cover">
-            <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" loading="lazy">
+            <BilibiliCoverImage v-if="track.coverUrl" :src="track.coverUrl" :netease-size="128" loading="lazy">
               <span class="material-symbols-rounded filled">music_note</span>
             </BilibiliCoverImage>
             <span v-else class="material-symbols-rounded filled">music_note</span>

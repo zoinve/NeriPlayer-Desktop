@@ -8,7 +8,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useSettingsStore } from '@/stores/settings'
 import { useCurrentLyricsStore } from '@/stores/currentLyrics'
 import { useLyricOffsetStore } from '@/stores/lyricOffset'
-import { isMacPlatform } from '@/modules/shortcuts/platform'
+import { isLinuxPlatform, isMacPlatform } from '@/modules/shortcuts/platform'
 import type { ShortcutActionId } from '@/modules/shortcuts/bindings'
 import { activeLineIndex } from '@/modules/desktopLyrics/timeline'
 import {
@@ -163,8 +163,8 @@ export function installTrayBridge(options: TrayBridgeOptions): () => void {
     timer = setTimeout(publishNow, PUBLISH_DEBOUNCE_MS)
   }
 
-  // 缓存解析结果不会改变曲目的原始 URL，需要单独发布给托盘窗口
-  const stopCoverWatch = watch(
+  // Linux 原生托盘只显示文本，不为它下载、编码和传输原图。MPRIS 独立更新封面。
+  const stopCoverWatch = isLinuxPlatform ? null : watch(
     () => player.hasPlaybackSession ? getTrackCoverUrl(player.currentTrack, 'original') : '',
     (raw, _, onCleanup) => {
       let active = true
@@ -187,7 +187,6 @@ export function installTrayBridge(options: TrayBridgeOptions): () => void {
       player.currentTrack?.id,
       player.currentTrack?.title,
       player.currentTrack?.artist,
-      getTrackCoverUrl(player.currentTrack, 'original'),
       coverUrl.value,
       currentLocale(),
       desktopLyricsOpen.value,
@@ -233,7 +232,7 @@ export function installTrayBridge(options: TrayBridgeOptions): () => void {
     if (timer) clearTimeout(timer)
     timer = null
     stopWatch()
-    stopCoverWatch()
+    stopCoverWatch?.()
     stopLyricWatch()
     stopLyricContentWatch()
     if (lyricTimer) clearInterval(lyricTimer)

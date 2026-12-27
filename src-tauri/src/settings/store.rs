@@ -291,7 +291,7 @@ pub struct AppSettings {
     /// 快捷键改键：{ local: {动作: 组合键}, global: {...} }，只存与默认不同的项，
     /// 逐项规整在前端 normalizeShortcutBindings；这里只保证是对象且不过大
     pub shortcut_bindings: serde_json::Value,
-    /// 系统级全局快捷键（窗口不在前台也生效）总开关，默认关闭以免抢占其它程序的热键
+    /// 系统级全局快捷键（窗口不在前台也生效）总开关
     pub global_shortcuts_enabled: bool,
 }
 
@@ -484,7 +484,7 @@ impl Default for AppSettings {
             local_library_sort_descending: false,
             show_translation: true,
             show_romanization: false,
-            lyric_blur: true,
+            lyric_blur: false,
             lyric_blur_amount: 1.5,
             lyric_emphasis_threshold_ms: 700,
             cloud_music_offset: 1000,
@@ -502,7 +502,7 @@ impl Default for AppSettings {
             default_lyric_source: "automatic".into(),
             color_mode: "cover".into(),
             dynamic_color: false,
-            dynamic_background: true,
+            dynamic_background: false,
             audio_reactive: true,
             low_performance_mode: false,
             cover_blur_bg: false,
@@ -569,7 +569,7 @@ impl Default for AppSettings {
             lyric_word_alignment_enabled: false,
             show_menu_bar_lyrics: false,
             shortcut_bindings: serde_json::Value::Object(serde_json::Map::new()),
-            global_shortcuts_enabled: false,
+            global_shortcuts_enabled: true,
         }
     }
 }
@@ -863,7 +863,8 @@ fn load_settings_from(store: &JsonStore) -> AppResult<SettingsLoadResult> {
         });
     };
 
-    let migrated = migrate_audio_display_settings(&mut value);
+    let mut migrated = migrate_audio_display_settings(&mut value);
+    migrated |= migrate_shortcut_defaults(&mut value);
     let mut settings = match serde_json::from_value::<AppSettings>(value) {
         Ok(settings) => settings,
         Err(error) => {
@@ -902,8 +903,26 @@ pub fn save_volume(app: &AppHandle, volume: f32) -> AppResult<()> {
     save_settings(app, settings).map(drop)
 }
 
+// 只迁移旧版未改键的默认配置。标记仅随本机设置落盘，手动关闭后不再重开。
+fn migrate_shortcut_defaults(value: &mut serde_json::Value) -> bool {
+    if value.get("shortcutDefaultsVersion").is_some() || !value.is_object() {
+        return false;
+    }
+    let customized = ["local", "global"].iter().any(|scope| {
+        value["shortcutBindings"][*scope]
+            .as_object()
+            .is_some_and(|bindings| !bindings.is_empty())
+    });
+    if !customized {
+        value["globalShortcutsEnabled"] = true.into();
+    }
+    true
+}
+
 fn persist_settings(store: &JsonStore, settings: &AppSettings) -> AppResult<()> {
-    store.set(SETTINGS_STORE_KEY, serde_json::to_value(settings)?)?;
+    let mut value = serde_json::to_value(settings)?;
+    value["shortcutDefaultsVersion"] = 1.into();
+    store.set(SETTINGS_STORE_KEY, value)?;
     Ok(())
 }
 
@@ -2131,6 +2150,30 @@ mod tests {
         };
         oversized.normalize();
         assert_eq!(oversized.max_cache_size, MAX_MEDIA_CACHE_SIZE_MB);
+    }
+
+    #[test]
+    fn shortcut_defaults_migrate_once_and_keep_custom_bindings_disabled() {
+        assert!(AppSettings::default().global_shortcuts_enabled);
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonStore::open(dir.path().join(SETTINGS_STORE_FILE));
+        for custom in [false, true] {
+            let mut old = serde_json::json!({
+                "globalShortcutsEnabled": false,
+                "shortcutBindings": { "local": {}, "global": {} }
+            });
+            if custom {
+                old["shortcutBindings"]["global"]["next"] = "F9".into();
+            }
+            store.set(SETTINGS_STORE_KEY, old).unwrap();
+            let mut loaded = load_settings_from(&store).unwrap().settings;
+            assert_eq!(loaded.global_shortcuts_enabled, !custom);
+            loaded.global_shortcuts_enabled = false;
+            persist_settings(&store, &loaded).unwrap();
+            let reloaded = load_settings_from(&store).unwrap().settings;
+            assert!(!reloaded.global_shortcuts_enabled);
+            assert_eq!(reloaded.shortcut_bindings, loaded.shortcut_bindings);
+        }
     }
 
     #[test]

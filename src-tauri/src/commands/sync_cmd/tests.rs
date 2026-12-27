@@ -754,7 +754,10 @@ fn android_settings_apply_maps_known_keys_only() {
     assert_eq!(settings.netease_quality, "jymaster");
     assert_eq!(settings.youtube_quality, "low");
     // 未知键与桌面无关键不产生副作用
-    assert!(settings.dynamic_background);
+    assert_eq!(
+        settings.dynamic_background,
+        AppSettings::default().dynamic_background
+    );
     assert_eq!(settings.theme_color, "purple");
 }
 

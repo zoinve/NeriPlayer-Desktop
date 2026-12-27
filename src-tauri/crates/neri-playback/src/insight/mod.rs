@@ -2,7 +2,7 @@
 //! 由曲内动态、音色、和声、起音与歌词词义得出情绪和速度。全程离线，不碰数据库和网络
 
 mod decimate;
-mod features;
+pub(crate) mod features;
 mod lexicon;
 mod mood;
 mod tempo;

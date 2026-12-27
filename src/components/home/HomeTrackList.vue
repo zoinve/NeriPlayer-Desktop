@@ -128,7 +128,7 @@ function onRowKeydown(event: KeyboardEvent, index: number) {
       >
         <button type="button" class="track-cover" tabindex="-1" :aria-label="t('player.play_track')" @click.stop="play(index)" @dblclick.stop>
           <span class="material-symbols-rounded" aria-hidden="true">music_note</span>
-          <BilibiliCoverImage v-if="song.coverUrl" :src="song.coverUrl" :thumbnail="[96, 96]" loading="lazy" />
+          <BilibiliCoverImage v-if="song.coverUrl" :src="song.coverUrl" :thumbnail="[96, 96]" :netease-size="128" loading="lazy" />
           <span class="track-veil" aria-hidden="true">
             <span v-if="isCurrent(song)" class="track-wave" :class="{ still: !player.isPlaying }"><i /><i /><i /></span>
             <span class="material-symbols-rounded filled">play_arrow</span>

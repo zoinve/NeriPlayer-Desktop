@@ -6,6 +6,36 @@ use neri_common::error::{AppError, AppResult};
 use super::client::{PagedSession, RequestLocale, YouTubeClient, YouTubeSessionUpdate};
 use crate::auth::state::YouTubeAuth;
 
+/// 歌手、专辑和歌单中的可播放行，保留服务端顺序，跳过导航卡片与重复项。
+pub fn browse_tracks(root: &Value) -> Vec<super::client::YtSearchResult> {
+    let mut stack = vec![root];
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::new();
+    while let Some(node) = stack.pop() {
+        if let Some(renderer) = node.get("musicResponsiveListItemRenderer") {
+            if let Some(mut row) = super::search::parse_row(renderer) {
+                if !seen.insert(row.video_id.clone()) {
+                    continue;
+                }
+                if row.duration_ms == 0 {
+                    if let Some(text) = renderer
+                        .pointer("/fixedColumns/0/musicResponsiveListItemFixedColumnRenderer/text/runs/0/text")
+                        .and_then(Value::as_str)
+                    {
+                        row.duration_ms = super::duration::parse_duration_text_to_ms(text);
+                    }
+                }
+                rows.push(row);
+            }
+        } else if let Some(array) = node.as_array() {
+            stack.extend(array.iter().rev());
+        } else if let Some(object) = node.as_object() {
+            stack.extend(object.values().rev());
+        }
+    }
+    rows
+}
+
 /// 提取 continuation token（多种布局）
 pub fn extract_continuation_token(root: &Value) -> Option<String> {
     // 直接 continuationContents
@@ -274,7 +304,7 @@ const PLAYLIST_INCOMPLETE_KEY: &str = "_neriContinuationIncomplete";
 const LIBRARY_MAX_CONTINUATIONS: usize = 79;
 
 /// 展开资料库分页，续页原样附在 root 上由前端解析；没翻到末页时和歌单详情一样打上未完整标记
-pub(super) async fn expand_library_continuations<F, Fut>(
+pub async fn expand_library_continuations<F, Fut>(
     mut root: Value,
     mut fetch_continuation: F,
 ) -> Value

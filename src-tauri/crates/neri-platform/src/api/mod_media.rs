@@ -79,12 +79,31 @@ pub fn is_cover(url: &str) -> bool {
 pub fn mark(url: &str, mod_id: &str, headers: &HashMap<String, String>) -> String {
     let plain = url.split('#').next().unwrap_or(url);
     let marked = format!("{plain}{OWNER_MARK}{mod_id}");
+    remember(marked, headers)
+}
+
+/// 同一地址同时播放、下载时，各次解析的请求头互不覆盖。
+pub fn mark_stream(url: &str, mod_id: &str, headers: &HashMap<String, String>) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let plain = url.split('#').next().unwrap_or(url);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    remember(
+        format!("{plain}{OWNER_MARK}{mod_id}&stream={serial}"),
+        headers,
+    )
+}
+
+fn remember(marked: String, headers: &HashMap<String, String>) -> String {
     let mut usable = HeaderMap::new();
     for (name, value) in headers {
         let managed = MANAGED.contains(&name.to_ascii_lowercase().as_str());
         let name = HeaderName::from_bytes(name.as_bytes());
         let value = HeaderValue::from_str(value);
         if let (false, Ok(name), Ok(value)) = (managed, name, value) {
+            if name == reqwest::header::PROXY_AUTHORIZATION {
+                continue;
+            }
             if value.len() <= MAX_HEADER_CHARS {
                 usable.insert(name, value);
             }
@@ -112,7 +131,8 @@ fn declared_headers(marked: &str) -> HeaderMap {
 }
 
 fn same_place(one: &Url, other: &Url) -> bool {
-    one.host_str() == other.host_str()
+    one.scheme() == other.scheme()
+        && one.host_str() == other.host_str()
         && one.port_or_known_default() == other.port_or_known_default()
 }
 
@@ -140,7 +160,12 @@ pub async fn get(
         }
         for (name, value) in &declared {
             // 换了主机以后，模组给原来那台的登录信息也不带过去
-            if !moved || ![AUTHORIZATION, COOKIE].contains(name) {
+            if !moved
+                || !matches!(
+                    name.as_str(),
+                    "authorization" | "cookie" | "x-api-key" | "x-auth-token"
+                )
+            {
                 headers.insert(name, value.clone());
             }
         }
