@@ -7,6 +7,7 @@ pub(in crate::shell) enum Change {
     Name(Option<u64>),
     Delete(u64),
     Add(u64, u64),
+    Collect(u64, u64, u64),
     Remove(u64, u64),
     Subscribe(u64, bool),
     Refresh,
@@ -18,6 +19,7 @@ pub(super) struct Playlist {
     pub(super) id: u64,
     pub(super) name: String,
     editable: bool,
+    hearts: bool,
     subscribed: bool,
 }
 pub(super) fn parse_lists(v: &Value, uid: u64) -> Result<Vec<Playlist>, String> {
@@ -33,12 +35,45 @@ pub(super) fn parse_lists(v: &Value, uid: u64) -> Result<Vec<Playlist>, String> 
                 id: number(&v["id"])?,
                 name: v["name"].as_str()?.to_owned(),
                 editable: owner == Some(uid) && number(&v["specialType"]) == Some(0),
+                hearts: owner == Some(uid) && number(&v["specialType"]) == Some(5),
                 subscribed,
             })
         })
         .collect())
 }
 impl Cloud {
+    #[cfg(all(windows, debug_assertions))]
+    pub(in crate::shell) async fn check_heart_metadata(api: &NeteaseClient, uid: u64) {
+        let data = api.get_user_playlists(uid).await.ok().expect("playlists");
+        let lists = parse_lists(&data, uid).unwrap();
+        assert_eq!(lists.iter().filter(|l| l.hearts).count(), 1);
+        println!(
+            "PASS owned heart playlist; editable targets={}",
+            lists.iter().filter(|l| l.editable).count()
+        );
+        let data = api.get_liked_song_ids(uid).await.ok().expect("liked IDs");
+        let ids = hearts::snapshot(&data).expect("complete snapshot");
+        let mut count = 0;
+        for batch in ids.iter().copied().collect::<Vec<_>>().chunks(100) {
+            let data = api
+                .get_song_detail(batch)
+                .await
+                .ok()
+                .expect("song metadata");
+            let tracks = Self::home_tracks_limit(&data, batch.len());
+            assert!(
+                tracks.iter().all(|t| batch.contains(&t.id.parse().unwrap())
+                    && t.url == format!("netease:{}", t.id))
+            );
+            count += tracks.len();
+        }
+        println!("Read-only heart IDs={} metadata={count}", ids.len());
+        assert_eq!(count, ids.len());
+        println!("PASS NetEase metadata round trip");
+    }
+    pub(super) fn is_heart_list(&self, id: u64) -> bool {
+        self.lists.iter().any(|p| p.id == id && p.hearts)
+    }
     pub(in crate::shell) fn home_fixture(&mut self) {
         self.lists=parse_lists(&serde_json::json!({"playlist":[{"id":23,"name":"我的喜欢","userId":1},{"id":24,"name":"旅行 • 清晨","userId":1}]}),1).unwrap();
     }
@@ -63,6 +98,7 @@ impl Cloud {
             Delete(id) | Name(Some(id)) => here(id) && editable(id),
             Pick(s) => song(s),
             Add(id, s) => editable(id) && song(s) && !here(id),
+            Collect(id, song, epoch) => editable(id) && song > 0 && epoch == self.epoch,
             Remove(id, s) => here(id) && editable(id) && song(s),
             Subscribe(id, true) => here(id) && find(id).is_none(),
             Subscribe(id, false) => here(id) && find(id).is_some_and(|l| l.subscribed),
@@ -109,6 +145,19 @@ impl Cloud {
                             Name(Some(id)) => api.rename_cloud_playlist(id, &name).await,
                             Delete(id) => api.delete_cloud_playlist(id).await,
                             Add(id, s) => api.add_songs_to_playlist(id, &[s]).await,
+                            Collect(id, song, _) => {
+                                let account = api.comment_account().ok_or("请重新登录网易云")?;
+                                let result =
+                                    api.add_playlist_tracks(&account, id, &[song], None).await;
+                                if let Ok(body) = &result {
+                                    match number(&body["code"]) {
+                                        Some(200) => (),
+                                        Some(502) => return Err("歌曲已在该歌单中".into()),
+                                        _ => return Err("添加失败，请检查歌单权限".into()),
+                                    }
+                                }
+                                result
+                            }
                             Remove(id, s) => api.remove_songs_from_playlist(id, &[s]).await,
                             Subscribe(id, true) => api.subscribe_playlist(id).await,
                             Subscribe(id, false) => api.unsubscribe_playlist(id).await,
@@ -153,7 +202,9 @@ impl Cloud {
                         {
                             c.page(Section::Playlist(id), 0, cx);
                         }
-                        c.notice = if synced {
+                        c.notice = if matches!(op, Collect(..)) {
+                            "已添加到网易云歌单"
+                        } else if synced {
                             "歌单已更新"
                         } else {
                             "侧栏刷新失败，请点击刷新歌单"
@@ -239,6 +290,35 @@ impl Cloud {
         }
         bar.child(self.notice.clone())
     }
+    pub(in crate::shell) fn collection_picker(
+        &self,
+        panel: Div,
+        song: u64,
+        epoch: u64,
+        cx: &Context<Player>,
+    ) -> Div {
+        if !self.signed_in() || epoch != self.epoch {
+            return panel.child("请先登录网易云音乐");
+        }
+        if self.writing {
+            return panel.child("正在更新歌单…");
+        }
+        let mut panel = panel.child(self.notice.clone());
+        if !self.lists.iter().any(|l| l.editable) {
+            panel = panel.child("暂无可添加的自建歌单");
+        }
+        panel
+            .child(button("刷新歌单", false, Action::Manage(Refresh), cx))
+            .children(self.lists.iter().filter(|l| l.editable).map(|list| {
+                button(
+                    list.name.clone(),
+                    false,
+                    Action::Manage(Collect(list.id, song, epoch)),
+                    cx,
+                )
+                .flex_none()
+            }))
+    }
     pub(super) fn verify_management(&mut self) {
         self.lists = parse_lists(
             &serde_json::json!({"playlist":[
@@ -251,6 +331,12 @@ impl Cloud {
         .unwrap();
         self.fixture();
         self.section = Some(Section::Playlist(1));
+        assert!(self.is_heart_list(1) && !self.is_heart_list(3));
+        assert!(self.allowed(Collect(2, 99, self.epoch)));
+        assert!(
+            !self.allowed(Collect(3, 99, self.epoch))
+                && !self.allowed(Collect(2, 99, self.epoch + 1))
+        );
         assert!(
             !self.allowed(Delete(1)) && !self.allowed(Remove(1, 42)) && self.allowed(Add(2, 42))
         );

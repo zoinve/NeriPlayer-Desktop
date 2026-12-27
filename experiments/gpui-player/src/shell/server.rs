@@ -42,13 +42,13 @@ pub(super) fn bound(song: &ServerSongRef) -> Result<SubsonicClient, String> {
         .map_err(|_| "服务器不可用")?;
     Ok(client(c)?.with_store(store.clone()))
 }
-pub(super) fn lyrics(t: &TrackInfo) -> Option<crate::local::Lyrics> {
+pub(super) fn lyrics(t: &TrackInfo, words: bool) -> Option<crate::local::Lyrics> {
     use neri_library::lyrics::manager::LyricsManager;
     let http = crate::shell::http()
         .timeout(Duration::from_secs(15))
         .build()
         .ok()?;
-    let mgr = LyricsManager::new(&http).with_match_preferences(&t.album, true);
+    let mgr = LyricsManager::new(&http).with_match_preferences(&t.album, words);
     let rt = runtime().ok()?;
     let result = if t.source == neri_model::TrackSource::Subsonic {
         let song = ServerSongRef::from_track_id(&t.id)?;
@@ -61,15 +61,19 @@ pub(super) fn lyrics(t: &TrackInfo) -> Option<crate::local::Lyrics> {
         ))
     } else {
         let yt = (t.source == neri_model::TrackSource::Youtube).then_some(t.id.as_str());
-        rt.block_on(mgr.fetch_lyrics(
-            &t.title,
-            &t.artist,
-            t.duration_ms / 1000,
-            None,
-            None,
-            None,
-            yt,
-        ))
+        rt.block_on(
+            mgr.fetch_lyrics(
+                &t.title,
+                &t.artist,
+                t.duration_ms / 1000,
+                None,
+                (t.source == neri_model::TrackSource::Netease)
+                    .then(|| t.id.parse().ok())
+                    .flatten(),
+                None,
+                yt,
+            ),
+        )
     }
     .ok()?;
     (!result.lines.is_empty()).then(|| crate::local::Lyrics::sourced(result.lines, result.source))

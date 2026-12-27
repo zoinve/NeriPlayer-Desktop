@@ -675,6 +675,7 @@ impl Player {
             }
             Op::International => {
                 s.state.international = !s.state.international;
+                s.state.prefs.apply_content(s.state.international);
                 s.state.layout_open.clear();
                 s.home.browse = Default::default();
                 s.home.entered = None;

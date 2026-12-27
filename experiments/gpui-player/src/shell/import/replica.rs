@@ -22,6 +22,7 @@ pub(crate) struct Profile {
     version: String,
     last: i64,
     minutes: i64,
+    last_interval: i64,
     retry: i64,
     ids: HashMap<String, String>,
     base: SyncData,
@@ -538,18 +539,30 @@ impl Shell {
                     .child(date),
             )
             .child(
-                row().flex_wrap().child("自动同步").children(
-                    [
-                        (0, "关闭"),
-                        (10, "10 分钟"),
-                        (15, "15 分钟"),
-                        (30, "30 分钟"),
-                    ]
-                    .into_iter()
-                    .map(|(n, label)| {
-                        button(label, p.minutes == n, Replicate(Op::Interval(n)), cx)
+                row()
+                    .flex_wrap()
+                    .child(settings::labeled(
+                        "自动同步",
+                        p.minutes > 0,
+                        Replicate(Op::Interval(if p.minutes > 0 {
+                            0
+                        } else {
+                            match p.last_interval {
+                                10 | 30 => p.last_interval,
+                                _ => 15,
+                            }
+                        })),
+                        cx,
+                    ))
+                    .when(p.minutes > 0, |r| {
+                        r.children(
+                            [(10, "10 分钟"), (15, "15 分钟"), (30, "30 分钟")]
+                                .into_iter()
+                                .map(|(n, label)| {
+                                    button(label, p.minutes == n, Replicate(Op::Interval(n)), cx)
+                                }),
+                        )
                     }),
-                ),
             );
         if self.transfer.upgrade.is_some() {
             v = v.child(button(
@@ -628,6 +641,9 @@ impl Player {
         }
         match op {
             Op::Interval(n) => {
+                if n == 0 {
+                    s.state.replica.last_interval = s.state.replica.minutes;
+                }
                 s.state.replica.minutes = n;
                 s.state.replica.retry = 0;
                 s.save();

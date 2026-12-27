@@ -13,11 +13,13 @@ mod history;
 mod home;
 mod hot;
 pub(crate) mod import;
+mod insights;
 use import::replica;
 #[cfg(any(windows, target_os = "linux"))]
 #[cfg_attr(windows, path = "shell/win32.rs")]
 #[cfg_attr(target_os = "linux", path = "shell/linux.rs")]
 mod desktop;
+mod dsp;
 mod input;
 mod karaoke;
 mod lan;
@@ -28,6 +30,7 @@ mod menu;
 mod mods;
 mod panels;
 mod playback;
+mod preferences;
 mod recent;
 mod resume;
 mod server;
@@ -120,6 +123,7 @@ impl Page {
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
+    pub(crate) prefs: preferences::Options,
     system: diagnostics::Options,
     edits: editor::Edits,
     roots: Vec<PathBuf>,
@@ -128,6 +132,7 @@ pub struct State {
     download_origins: std::collections::HashMap<PathBuf, downloads::Origin>,
     download_parallelism: usize,
     favorites: HashSet<String>,
+    shared_hearts: std::collections::HashMap<u64, HashSet<u64>>,
     recent: Vec<String>,
     listening: hot::Ledger,
     #[serde(default)]
@@ -182,6 +187,7 @@ impl Default for State {
             download_origins: Default::default(),
             download_parallelism: 2,
             favorites: HashSet::new(),
+            shared_hearts: Default::default(),
             recent: vec![],
             listening: Default::default(),
             journal: Default::default(),
@@ -209,6 +215,7 @@ impl Default for State {
             roman: true,
             words: true,
             lyric_size: 40,
+            prefs: Default::default(),
             lyric_center: false,
             lyric_spacing: 85,
             desktop: Default::default(),
@@ -285,6 +292,7 @@ pub struct Shell {
     import: import::Preview,
     transfer: replica::Transfer,
     history: history::History,
+    insights: insights::Analysis,
     meter: hot::Meter,
     recent_back: Page,
     detail_back: Page,
@@ -298,6 +306,7 @@ pub struct Shell {
     sleep: Option<std::time::Instant>,
     unmute: u8,
     generation: u64,
+    outgoing: Option<Audio>,
     matches: matching::Matches,
     resolving: bool,
 }
@@ -319,7 +328,16 @@ impl Shell {
                 .unwrap_or_default()
         };
         state.volume = state.volume.min(100);
-        let diagnostics = diagnostics::Monitor::new(&state.system, smoke);
+        state.prefs.initialize();
+        state.prefs.apply_content(state.international);
+        if !smoke {
+            state.prefs.configure_cache()
+        }
+        let mut diagnostics = diagnostics::Monitor::new(&state.system, smoke);
+        if state.system.auto_update && !smoke {
+            diagnostics.updates(cx)
+        }
+        diagnostics.level = state.prefs.log_level;
         state.appearance.init(state.light, win, cx);
         state.speed = state.speed.clamp(50, 200);
         cx.spawn(async move |this, cx| {
@@ -332,9 +350,25 @@ impl Shell {
                 if this
                     .update(cx, |p, cx| {
                         let Some(s) = p.shell.as_ref() else { return };
-                        interval = if s.lan.active() { 8 } else { 100 };
-                        if interval == 8 && last.elapsed() < Duration::from_millis(95) {
-                            p.poll_lan();
+                        let reduced = s.expanded
+                            && s.reduced_refresh()
+                            && p.audio.as_ref().is_some_and(|a| a.engine.is_playing);
+                        interval = if s.lan.active() {
+                            8
+                        } else if reduced {
+                            33
+                        } else if s.state.prefs.lightweight && !s.expanded {
+                            250
+                        } else {
+                            100
+                        };
+                        if reduced && interval == 33 {
+                            cx.notify();
+                        }
+                        if interval < 100 && last.elapsed() < Duration::from_millis(95) {
+                            if interval == 8 {
+                                p.poll_lan();
+                            }
                             return;
                         }
                         last = std::time::Instant::now();
@@ -369,7 +403,7 @@ impl Shell {
                             a.tick();
                         }
                         p.update_client(p.start.elapsed().as_secs_f32(), cx);
-                        if !p.shell.as_ref().unwrap().expanded {
+                        if !p.shell.as_ref().unwrap().expanded || (reduced && interval == 8) {
                             cx.notify()
                         }
                     })
@@ -426,6 +460,7 @@ impl Shell {
             import: Default::default(),
             transfer: Default::default(),
             history: Default::default(),
+            insights: Default::default(),
             meter: Default::default(),
             recent_back: Page::Home,
             detail_back: Page::Home,
@@ -439,11 +474,14 @@ impl Shell {
             sleep: None,
             unmute: 15,
             generation: 0,
+            outgoing: None,
             matches: Default::default(),
             resolving: false,
         };
         if !paths.is_empty() {
             shell.page = Page::Library;
+        } else if !smoke {
+            shell.page = shell.state.prefs.start_page();
         }
         shell.tracks.clone_from(&shell.state.remote);
         #[cfg(all(windows, debug_assertions))]
@@ -466,7 +504,17 @@ impl Shell {
         shell.scan(paths, cx);
         shell
     }
+    pub(crate) fn player_liked(&self, audio: &Audio) -> bool {
+        audio
+            .queue
+            .current()
+            .is_some_and(|t| self.state.liked_url(&t.url))
+    }
+    pub(crate) fn player_muted(&self) -> bool {
+        self.state.volume == 0
+    }
     fn save(&mut self) {
+        self.cloud.observe_hearts(&self.state.favorites);
         let path = if self.smoke {
             let Some(dir) = std::env::var_os("NERI_DRAG_TEST") else {
                 return;
@@ -568,6 +616,7 @@ enum Action {
     Thread(comments::Op),
     Migrate(bool),
     Backup(Option<bool>),
+    ConfigBackup(bool),
     Replicate(replica::Op),
     Lyrics(matching::Op),
     M3u(bool),
@@ -615,6 +664,7 @@ enum Action {
     SearchHistory(usize),
     CloudLike(u64),
     Manage(cloud::Change),
+    ClosePicker,
     HistorySync,
     Go(Page),
     Import(bool),
@@ -641,6 +691,8 @@ enum Action {
     Dynamic,
     Preferences(settings::Tab),
     System(diagnostics::Op),
+    Preference(preferences::Edit),
+    Dsp(dsp::Edit),
     Mod(mods::Op),
     More,
     Subpage(sheet::View),
@@ -742,7 +794,7 @@ fn button(
                 d.bg(rgba(accent << 8 | 0x24))
             }
         })
-        .child(label.into())
+        .child(preferences::tr(label))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |p, _, _, cx| p.act(action, cx)),
@@ -860,6 +912,15 @@ impl Player {
             s.tracks.get(index)
         }
     }
+    pub(crate) fn profile_start(&mut self, cx: &mut Context<Self>) {
+        let s = self.shell.as_ref().unwrap();
+        if s.loading || s.tracks.is_empty() {
+            return;
+        }
+        self.act(Action::Go(Page::Library), cx);
+        self.act(Action::Play(0), cx);
+        self.act(Action::Expand, cx);
+    }
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         use self::Action::*;
         let s = self.shell.as_mut().unwrap();
@@ -913,6 +974,7 @@ impl Player {
             Vocal(op) => self.vocal_action(op, cx),
             Migrate(apply) => s.import_data(apply, cx),
             Backup(format) => s.backup(format, cx),
+            ConfigBackup(export) => s.config_backup(export, cx),
             Replicate(op) => self.sync_action(op, cx),
             Lyrics(op) => self.choose_lyrics(op, cx),
             M3u(export) => s.m3u(export, cx),
@@ -1063,7 +1125,10 @@ impl Player {
                 }
             }
             Thread(op) => s.discussion(op, cx),
-            CloudLike(id) => s.cloud.like(id, cx),
+            CloudLike(id) => {
+                s.toggle_cloud_heart(id);
+                self.refresh();
+            }
             NeteaseTab => {
                 s.cloud.query = if s.field.kind == Some(input::Kind::Explore) {
                     s.field.value.trim().into()
@@ -1177,6 +1242,15 @@ impl Player {
                     self.open_at(q, false, 0, cx);
                 }
             }
+            ClosePicker => s.cloud.picker = None,
+            Manage(cloud::Change::Collect(_, id, _))
+                if s.cloud.picker != Some(id)
+                    && self
+                        .audio
+                        .as_ref()
+                        .and_then(|a| a.queue.current())
+                        .and_then(|t| s.state.heart_id(&t.url))
+                        != Some(id) => {}
             Manage(op) => s.cloud.manage(op, String::new(), cx),
             PlayCloud(i) => {
                 let tracks = s.cloud.tracks();
@@ -1275,6 +1349,8 @@ impl Player {
                 }
             }
             System(op) => self.system_action(op, cx),
+            Preference(op) => self.edit_preference(op, cx),
+            Dsp(op) => self.edit_dsp(op, cx),
             Mod(op) => self.mod_action(op, cx),
             Preferences(tab) => {
                 if tab == settings::Tab::Mods {
@@ -1299,6 +1375,9 @@ impl Player {
                 s.save();
             }
             Go(page) => {
+                if page == Page::Favorites {
+                    s.cloud.request_hearts();
+                }
                 if page == Page::Home && s.page == Page::Home {
                     s.home.full = None;
                 }
@@ -1405,10 +1484,7 @@ impl Player {
             Like(i) => {
                 if let Some(url) = self.item(i).map(|t| t.url.clone()) {
                     let s = self.shell.as_mut().unwrap();
-                    if !s.state.favorites.remove(&url) {
-                        s.state.favorites.insert(url);
-                    }
-                    s.save();
+                    s.toggle_heart(url);
                     self.refresh();
                 }
             }
@@ -1492,6 +1568,21 @@ impl Player {
                 self.act(PlayCloud(0), cx)
             }
             Toggle if self.audio.is_none() => self.act(Play(0), cx),
+            Toggle
+                if s.state.prefs.fade || self.audio.as_ref().is_some_and(|a| a.fade.is_some()) =>
+            {
+                let a = self.audio.as_ref().unwrap();
+                if a.engine.ended_transition().is_some() {
+                    self.audio.as_mut().unwrap().toggle()
+                } else {
+                    let pause = a
+                        .fade
+                        .as_ref()
+                        .map_or(a.engine.is_playing, |(_, pause)| !pause);
+                    let ms = s.state.prefs.durations[pause as usize];
+                    self.fade_playback(pause, ms, cx);
+                }
+            }
             Next(forward) => self.step_queue(forward, cx),
             _ => {
                 if let Some(a) = &mut self.audio {
@@ -1508,7 +1599,12 @@ impl Player {
         }
         cx.notify();
     }
+    pub(crate) fn toggle_client(&mut self, cx: &mut Context<Self>) {
+        self.act(Action::Toggle, cx)
+    }
     pub fn update_client(&mut self, t: f32, cx: &mut Context<Self>) {
+        self.sync_hearts(cx);
+        self.analyze_current(cx);
         self.poll_lan();
         self.mod_requests(cx);
         self.checkpoint(false);
@@ -1594,6 +1690,7 @@ impl Player {
         match self.phase {
             0 => {
                 assert!(s.visible.len() >= 2);
+                s.verify_config();
                 self.shell.as_mut().unwrap().cloud.verify();
                 comments::verify();
                 self.verify_explore(cx);
@@ -1980,10 +2077,10 @@ impl Player {
                 assert!(info.contains("kHz"), "missing decoder sample rate: {info}");
                 println!("PASS decoder audio info and persisted sample rate: {info}");
                 self.act(Expand, cx);
-                self.expanded_controls(100. - 72., 261., 1100., 100., 0., cx);
+                self.expanded_controls(100. - 72., 391.5, 1100., 100., 0., 1.5, cx);
                 assert!(self.shell.as_ref().unwrap().expanded);
                 self.act(PlayerElement(settings::Element::Dock), cx);
-                self.expanded_controls(100. + 72., 261., 1100., 100., 0., cx);
+                self.expanded_controls(100. + 72., 391.5, 1100., 100., 0., 1.5, cx);
                 assert!(
                     self.shell.as_ref().unwrap().settings.tab == settings::Tab::Audio
                         && !self.shell.as_ref().unwrap().expanded
@@ -2024,7 +2121,7 @@ impl Player {
             41 if s.sheet.progress == 1. => {
                 assert!(s.expanded);
                 assert!(gpui_renderer_wgpu::DISC.lock().unwrap().is_some());
-                self.expanded_controls(1053., 87., 1100., 100., 0., cx);
+                self.expanded_controls(1053., 87., 1100., 100., 0., 1.5, cx);
                 assert!(self.shell.as_ref().unwrap().sheet.open);
                 self.act(Offset(100), cx);
                 self.act(LyricSize(2), cx);
@@ -2578,7 +2675,12 @@ impl Player {
                 .hover(|d| d.bg(rgba(line)).text_color(rgb(fg)))
                 .child(symbol(page.symbol(), if compact { 23. } else { 20. }))
                 .when(!compact, |d| {
-                    d.child(div().truncate().opacity(frame.label).child(page.name()))
+                    d.child(
+                        div()
+                            .truncate()
+                            .opacity(frame.label)
+                            .child(preferences::tr(page.name())),
+                    )
                 })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2880,7 +2982,7 @@ impl Player {
                 });
             } else if s.page == Page::Settings {
                 use settings::Tab;
-                let mut settings = column().gap_4().pb_4();
+                let mut settings = column().gap_4().pb_4().children(s.preferences_view(cx));
                 match s.settings.tab {
                     Tab::General | Tab::Appearance => {}
                     Tab::Mods => settings = settings.child(s.mods.manage(cx)),
@@ -2923,15 +3025,18 @@ impl Player {
                             .when_some(self.audio.as_ref(), |d, a| d.child(s.lyrics_view(a, cx)));
                     }
                     Tab::Desktop => {
-                        settings = settings.child(s.state.desktop.view(cx)).child(button(
-                            "打开桌面歌词",
-                            false,
-                            Panel(true),
-                            cx,
-                        ))
+                        settings = settings
+                            .child(settings::labeled(
+                                "桌面歌词",
+                                s.panels.lyrics_visible(),
+                                Panel(true),
+                                cx,
+                            ))
+                            .child(s.state.desktop.view(cx))
                     }
                     Tab::Playback => settings = settings.child(s.effects(cx)),
                     Tab::Audio => settings = settings.child(s.sound_view(cx)),
+                    Tab::Effects => settings = settings.child(s.dsp_view(cx)),
                     Tab::Quality => settings = settings.child(s.quality_view(cx)),
                     Tab::Vocal => settings = settings.child(s.vocal_view(self.audio.as_ref(), cx)),
                     Tab::Backup => {
@@ -3074,7 +3179,7 @@ impl Player {
                                     let picking = s.batch.is_some();
                                     let checked = s.batch.as_ref().is_some_and(|b| b.urls.contains(&track.url));
                                     let selected = s.current.as_ref() == Some(&track.url);
-                                    let liked = s.state.favorites.contains(&track.url);
+                                    let liked = s.state.liked_url(&track.url);
                                     let local= s.page==Page::Library;
                                     let index=s.visible[i];
                                     let mid=(s.page==Page::Explore).then(||s.explore.uploader(index)).flatten();
@@ -3099,7 +3204,8 @@ impl Player {
                                                     .cursor_pointer()
                                                     .on_mouse_down(
                                                         MouseButton::Left,
-                                                        cx.listener(move |p, _, _, cx| {
+                                                        cx.listener(move |p, e: &MouseDownEvent, _, cx| {
+                                                            if !picking && !p.shell.as_ref().unwrap().state.prefs.play_click(e.click_count) {return}
                                                             p.act(if picking { Batch(batch::Op::Toggle(i)) } else { Play(i) }, cx)
                                                         }),
                                                     )
@@ -3230,12 +3336,7 @@ impl Player {
                     ),
             )
             .when_some(track.filter(|_| available > 680.), |d, t| {
-                d.child(icon_button(
-                    7,
-                    s.state.favorites.contains(&t.url),
-                    CurrentLike,
-                    cx,
-                ))
+                d.child(icon_button(7, s.state.liked_url(&t.url), CurrentLike, cx))
             });
         let center = row()
             .flex_none()
@@ -3433,6 +3534,50 @@ impl Player {
                     .when(audio.is_some(), |d| d.child(bar)),
             )
             .when_some(popup, |d, m| d.child(m))
+            .when_some(s.cloud.picker, |d, id| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .bg(rgba(0x00000066))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|p, _, _, cx| p.act(ClosePicker, cx)),
+                        )
+                        .child(
+                            column()
+                                .w(px(360.))
+                                .max_w_full()
+                                .max_h(relative(0.8))
+                                .p_4()
+                                .rounded_xl()
+                                .bg(rgb(panel))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(
+                                    row()
+                                        .child("收藏到网易云歌单")
+                                        .child(div().flex_1())
+                                        .child(button("关闭", false, ClosePicker, cx)),
+                                )
+                                .child(
+                                    div()
+                                        .id("heart-picker")
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .child(s.cloud.collection_picker(
+                                            column(),
+                                            id,
+                                            s.cloud.epoch,
+                                            cx,
+                                        )),
+                                ),
+                        ),
+                )
+            })
             .children(s.state.appearance.crossfade(win))
             .children(
                 s.mods

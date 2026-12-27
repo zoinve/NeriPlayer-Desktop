@@ -299,8 +299,8 @@ impl Form {
             match &f.control {
                 Control::Switch(b) => {
                     head = head.child(probe(
-                        button(
-                            if *b { "开启" } else { "关闭" },
+                        crate::shell::settings::toggle(
+                            format!("mod-form-{i}"),
                             *b,
                             action(Edit::Pick(i, 0)),
                             cx,

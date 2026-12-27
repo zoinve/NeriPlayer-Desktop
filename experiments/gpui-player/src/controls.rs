@@ -4,6 +4,20 @@ use image::{Frame, Rgba, RgbaImage};
 use std::{collections::HashMap, sync::Arc};
 
 type Texture = Arc<RenderImage>;
+pub(crate) fn svg_pixels(bytes: &[u8], side: u32) -> RgbaImage {
+    let tree = resvg::usvg::Tree::from_data(bytes, &Default::default()).unwrap();
+    let scale = side as f32 / tree.size().width();
+    let mut pix = resvg::tiny_skia::Pixmap::new(side, side).unwrap();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pix.as_mut(),
+    );
+    RgbaImage::from_fn(side, side, |x, y| {
+        let c = pix.pixel(x, y).unwrap().demultiply();
+        Rgba([c.red(), c.green(), c.blue(), c.alpha()])
+    })
+}
 pub fn texture(mut image: RgbaImage) -> Texture {
     for p in image.pixels_mut() {
         p.0.swap(0, 2);
@@ -65,23 +79,30 @@ pub struct Controls {
     labels: HashMap<&'static str, (Texture, f32, f32)>,
 }
 pub fn lyric_left(w: f32) -> f32 {
-    (w * 0.46).min(560.) + if w < 980. { 24. } else { 64. }
+    w * 0.46 + (w * 0.025).clamp(24., 64.)
 }
-pub fn slider_width(w: f32) -> f32 {
-    (w * 0.46 - 36.).clamp(280., 380.)
+fn column_width(w: f32) -> f32 {
+    (w / 3.).max(340.).min((w * 0.46 - 36.).max(280.))
+}
+pub fn spread(w: f32) -> f32 {
+    column_width(w) / 340.
+}
+pub fn glyph_scale(w: f32) -> f32 {
+    spread(w).sqrt().clamp(1., 1.45)
 }
 pub fn cover_size(w: f32, h: f32) -> f32 {
-    340_f32
-        .min(h * 0.40)
-        .min(w * 0.46 - 40.)
-        .min((h - 410.).max(86.))
+    (column_width(w).min((h - 410.).max(86.)) * 0.7).max(86.)
+}
+pub fn row_spacing(w: f32, h: f32) -> f32 {
+    1. + ((h - cover_size(w, h) - 410.) / 300.).clamp(0., 0.5)
 }
 pub fn geometry(w: f32, h: f32) -> (f32, f32) {
-    let center = (w * 0.46).min(560.) * 0.5 + if w < 980. { 0. } else { 12. };
+    let center = w * 0.23;
     let size = cover_size(w, h);
+    let extra = 261. * (row_spacing(w, h) - 1.);
     (
         center,
-        ((124. + h - 16.) * 0.5 - 2. + (size - 282.) * 0.5).min(h - 292.),
+        ((h + size - extra) * 0.5 - 89.).min(h - 292. - extra),
     )
 }
 impl Controls {
@@ -104,26 +125,21 @@ impl Controls {
                 labels.insert($key,(texture(pixels),w as f32/2.,h as f32/2.));
             })*};
         }
-        load!(
-            "keyboard_arrow_down",
-            "more_vert",
-            "folder",
-            "header",
-            "album",
-            "title",
-            "artist",
-            "local",
-            "shuffle",
-            "skip_previous",
-            "pause",
-            "skip_next",
-            "repeat",
-            "favorite",
-            "queue_music",
-            "timer",
-            "volume_up",
-            "tune",
-            "playlist_add"
+        load!("folder", "header", "album", "title", "artist", "local");
+        // Keep high-DPI glyphs resident; no SVG parsing during playback.
+        macro_rules! glyphs {
+            ($($key:literal => $size:literal),*) => {$({
+                let bytes = include_bytes!(concat!("../assets/player/",$key,".svg"));
+                let pixels = svg_pixels(bytes, $size * 3);
+                labels.insert($key, (texture(pixels), $size as f32, $size as f32));
+            })*};
+        }
+        glyphs!(
+            "keyboard_arrow_down"=>24, "more_vert"=>23, "shuffle"=>21,
+            "skip_previous"=>29, "skip_next"=>29, "play"=>27, "pause"=>27,
+            "repeat"=>21, "repeat_one"=>21, "favorite"=>21, "liked"=>21,
+            "queue_music"=>20, "timer"=>20, "volume_up"=>21, "mute"=>21,
+            "tune"=>20, "playlist_add"=>21
         );
         Self {
             cover,
@@ -157,15 +173,22 @@ impl Controls {
         &self,
         w: f32,
         h: f32,
-        t: f32,
         elapsed: f32,
         audio: Option<&crate::audio::Audio>,
         ui: Visibility,
         flying: bool,
+        shell: Option<&crate::shell::Shell>,
     ) -> Div {
         let (cx, base) = geometry(w, h);
         let size = cover_size(w, h);
-        let slider_width = slider_width(w);
+        let slider_width = size;
+        let label_width = column_width(w);
+        let scale = glyph_scale(w);
+        let spacing = row_spacing(w, h);
+        let track_y = base + 90. * spacing;
+        let transport = base + 198. * spacing;
+        let dock = base + 261. * spacing;
+        let radius = 26. * scale;
         let y = base - size;
         let art = audio
             .and_then(|a| a.cover.as_ref().map(|c| c.image.clone()))
@@ -227,7 +250,7 @@ impl Controls {
                 )
             })
             .child(
-                rect(cx - 26., base + 172., 52., 52.)
+                rect(cx - radius, transport - radius, radius * 2., radius * 2.)
                     .rounded_full()
                     .bg(rgb(0xf0ddd1)),
             );
@@ -238,20 +261,33 @@ impl Controls {
             ("album", w / 2., if ui.title { 95. } else { 87. }, 0.87),
             ("folder", cx + size / 2. - 56., base - 24., 0.8),
             ("local", cx + size / 2. - 33., base - 24., 0.8),
-            ("title", cx, base + 29., 1.),
-            ("artist", cx, base + 53., 0.78),
-            ("shuffle", cx - 123., base + 198., 0.87),
-            ("skip_previous", cx - 65., base + 198., 0.87),
-            ("pause", cx, base + 198., 1.),
-            ("skip_next", cx + 65., base + 198., 0.87),
-            ("repeat", cx + 123., base + 198., 0.87),
-            ("favorite", cx - 120., base + 261., 0.72),
-            ("queue_music", cx - 72., base + 261., 0.72),
-            ("timer", cx - 24., base + 261., 0.72),
-            ("volume_up", cx + 24., base + 261., 0.72),
-            ("tune", cx + 72., base + 261., 0.72),
-            ("playlist_add", cx + 120., base + 261., 0.72),
+            ("title", cx, base + 29. * spacing, 1.),
+            ("artist", cx, base + 53. * spacing, 0.78),
+            ("shuffle", cx - 123., transport, 0.87),
+            ("skip_previous", cx - 65., transport, 0.87),
+            ("pause", cx, transport, 1.),
+            ("skip_next", cx + 65., transport, 0.87),
+            ("repeat", cx + 123., transport, 0.87),
+            ("favorite", cx - 120., dock, 0.72),
+            ("queue_music", cx - 72., dock, 0.72),
+            ("timer", cx - 24., dock, 0.72),
+            ("volume_up", cx + 24., dock, 0.72),
+            ("tune", cx + 72., dock, 0.72),
+            ("playlist_add", cx + 120., dock, 0.72),
         ] {
+            let control = y >= transport;
+            let x = if control {
+                cx + (x - cx) * spread(w)
+            } else {
+                x
+            };
+            let factor = if control {
+                scale
+            } else if matches!(key, "title" | "artist") {
+                scale.min(1.25)
+            } else {
+                1.
+            };
             if (!ui.badge && matches!(key, "folder" | "local"))
                 || (!ui.title && key == "header")
                 || (!ui.dock
@@ -288,11 +324,11 @@ impl Controls {
                             _ => "在线直链",
                         };
                         page = page.child(
-                            rect(x - 170., y - 15., 340., 30.)
+                            rect(x - label_width / 2., y - 15., label_width, 30.)
                                 .text_center()
                                 .line_height(px(30.))
                                 .opacity(alpha)
-                                .text_size(px(if key == "title" { 22. } else { 14. }))
+                                .text_size(px(if key == "title" { 22. } else { 14. } * factor))
                                 .child(text),
                         );
                         continue;
@@ -313,39 +349,40 @@ impl Controls {
                             ),
                         };
                         page = page.child(
-                            rect(x - 170., y - 15., 340., 30.)
+                            rect(x - label_width / 2., y - 15., label_width, 30.)
                                 .text_center()
                                 .truncate()
                                 .line_height(px(30.))
                                 .opacity(alpha)
-                                .text_size(px(size))
+                                .text_size(px(size * factor))
                                 .child(label),
-                        );
-                        continue;
-                    }
-                    "pause" if !audio.engine.is_playing => {
-                        page = page.child(
-                            rect(x - 12., y - 14., 28., 28.)
-                                .text_color(rgb(0x141218))
-                                .text_center()
-                                .text_size(px(21.))
-                                .child("▶"),
                         );
                         continue;
                     }
                     _ => {}
                 }
             }
+            let (key, alpha) = match (key, audio) {
+                ("pause", Some(a)) if !a.engine.is_playing => ("play", 1.),
+                ("favorite", Some(a)) if shell.is_some_and(|s| s.player_liked(a)) => ("liked", 1.),
+                ("volume_up", _) if shell.is_some_and(|s| s.player_muted()) => ("mute", 1.),
+                ("shuffle", Some(a)) => (key, if a.queue.shuffle { 1. } else { 0.57 }),
+                ("repeat", Some(a)) => match a.queue.repeat_mode {
+                    neri_model::RepeatMode::One => ("repeat_one", 1.),
+                    neri_model::RepeatMode::Off => (key, 0.57),
+                    _ => (key, 1.),
+                },
+                _ => (key, alpha),
+            };
             let (tex, width, height) = &self.labels[key];
+            let (width, height) = (width * factor, height * factor);
             let y = y + match key {
-                "keyboard_arrow_down" => 5.,
-                "more_vert" | "skip_previous" | "skip_next" | "pause" => 3.,
-                "title" | "shuffle" | "repeat" | "queue_music" | "tune" | "playlist_add" => 2.,
-                "album" | "artist" | "favorite" | "timer" | "volume_up" => 1.,
+                "title" => 2.,
+                "album" | "artist" => 1.,
                 _ => 0.,
             };
             page = page.child(
-                rect(x - width / 2., y - height / 2., *width, *height)
+                rect(x - width / 2., y - height / 2., width, height)
                     .opacity(alpha)
                     .child(img(tex.clone()).size_full()),
             );
@@ -373,7 +410,7 @@ impl Controls {
             ),
         ] {
             page = page.child(
-                rect(x, base + 98., 45., 18.)
+                rect(x, track_y + 10., 45., 18.)
                     .font_family("monospace")
                     .text_size(px(12.))
                     .line_height(px(17.))
@@ -387,7 +424,7 @@ impl Controls {
                 page = page.child(
                     rect(
                         cx - slider_width / 2. + 50.,
-                        base + 98.,
+                        track_y + 10.,
                         (slider_width - 100.).max(0.),
                         18.,
                     )
@@ -399,46 +436,25 @@ impl Controls {
                 );
             }
         }
-        // WaveformSlider.vue: fixed 500-unit viewBox, 2s cycle and 2px amplitude.
-        let wave = move |x: f32| 2. * (x * 0.15 + t * std::f32::consts::PI).sin();
-        let slider = canvas(
-            |_, _, _| (),
-            move |bounds, _, win, _| {
-                let pos = |x: f32| {
-                    point(
-                        bounds.origin.x + px(x * slider_width / 500.),
-                        bounds.origin.y + px(4. + wave(x)),
-                    )
-                };
-                let split = 500. * progress;
-                for (start, end, width, color) in
-                    [(split, 500., 2., 0xffffff59), (0., split, 3., 0xffffffff)]
-                {
-                    let mut path = PathBuilder::stroke(px(width));
-                    path.move_to(pos(start));
-                    let mut x = (start / 2.).floor() * 2. + 2.;
-                    while x < end {
-                        path.line_to(pos(x));
-                        x += 2.;
-                    }
-                    path.line_to(pos(end));
-                    if let Ok(stroke) = path.build() {
-                        win.paint_path(stroke, rgba(color));
-                    }
-                }
-            },
-        )
-        .size_full();
-        page.child(rect(cx - slider_width / 2., base + 86., slider_width, 8.).child(slider))
-            .child(
-                rect(
-                    cx - 4. + slider_width * (progress - 0.5),
-                    base + 86. + wave(500. * progress),
-                    8.,
-                    8.,
-                )
-                .rounded_full()
-                .bg(rgb(0xedc5ab)),
+        let thickness = 8.;
+        page.child(
+            rect(
+                cx - slider_width / 2.,
+                track_y.round() - thickness / 2.,
+                slider_width,
+                thickness,
             )
+            .rounded_full()
+            .bg(rgba(0xffffff59))
+            .when(progress > 0., |track| {
+                track.child(
+                    div()
+                        .h_full()
+                        .w(relative(progress))
+                        .rounded_full()
+                        .bg(rgb(0xf0ddd1)),
+                )
+            }),
+        )
     }
 }

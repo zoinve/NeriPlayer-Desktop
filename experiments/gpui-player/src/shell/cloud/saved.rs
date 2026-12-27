@@ -53,7 +53,7 @@ pub(super) async fn profile(
         .get_liked_song_ids(uid)
         .await
         .ok()
-        .and_then(|v| Some(v["ids"].as_array()?.iter().filter_map(number).collect()));
+        .and_then(|v| hearts::snapshot(&v));
     Ok((uid, name, lists, liked))
 }
 impl Cloud {
@@ -107,6 +107,7 @@ impl Cloud {
                         c.account = Some((uid, name));
                         c.lists = lists;
                         c.liked = liked;
+                        c.request_hearts();
                         c.persist();
                         if let Some(section) = c.section {
                             c.load(section, cx);

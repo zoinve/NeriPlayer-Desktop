@@ -97,17 +97,49 @@ fn file(path: &Path) -> Option<Lyrics> {
     lines.retain(|l| !l.text.trim().is_empty());
     (!lines.is_empty()).then(|| Lyrics::from_lines(lines))
 }
-fn automatic(t: &TrackInfo) -> Option<Lyrics> {
+fn preferred(t: &TrackInfo, i: usize, words: bool) -> Option<Lyrics> {
+    let source = match i {
+        1 => MatchSource::Netease,
+        2 => MatchSource::Qq,
+        3 => MatchSource::Kugou,
+        4 => MatchSource::Lrclib,
+        5 => MatchSource::AmllTtml,
+        6 => MatchSource::YoutubeMusic,
+        _ => return None,
+    };
+    let request = MatchRequest {
+        keyword: format!("{} {}", t.title, t.artist),
+        title: t.title.clone(),
+        artist: t.artist.clone(),
+        album: t.album.clone(),
+        duration_ms: t.duration_ms,
+        prefer_word_timed: words,
+        sources: vec![source],
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    let matcher = LyricMatcher::new(
+        routing::transport("lyrics", 15, |b| b).ok()?,
+        (*cloud::session().ok()?).clone(),
+    );
+    let m = rt
+        .block_on(matcher.find(request, |_| {}))
+        .into_iter()
+        .find(|m| !m.lines.is_empty())?;
+    Some(Lyrics::sourced(m.lines, Some(m.source.lyric_source())))
+}
+pub(super) fn automatic(t: &TrackInfo, i: usize, words: bool) -> Option<Lyrics> {
+    if i != 0
+        && t.source != TrackSource::Local
+        && let Some(l) = preferred(t, i, words)
+    {
+        return Some(l);
+    }
     match t.source {
         TrackSource::Local => Some(Lyrics::new(&t.url)),
-        TrackSource::Netease => Lyrics::matched(
-            t.id.parse().ok()?,
-            &t.title,
-            &t.artist,
-            &t.album,
-            t.duration_ms,
-        ),
-        _ => server::lyrics(t),
+        _ => server::lyrics(t, words),
     }
 }
 impl Player {
@@ -127,7 +159,7 @@ impl Player {
             artist: t.artist,
             album: t.album,
             duration_ms: t.duration_ms,
-            prefer_word_timed: s.state.words,
+            prefer_word_timed: !s.state.prefs.prefer_lines,
             sources: vec![
                 MatchSource::Netease,
                 MatchSource::Qq,
@@ -224,6 +256,8 @@ impl Player {
         };
         let s = self.shell.as_ref().unwrap();
         let saved = s.state.lyric_files.get(&t.url).cloned();
+        let source = s.state.prefs.lyric_source;
+        let words = !s.state.prefs.prefer_lines;
         let token = (s.matches.edit, s.cloud.epoch);
         let dialog = pick.then(|| {
             cx.prompt_for_paths(PathPromptOptions {
@@ -255,7 +289,7 @@ impl Player {
                         if pick {
                             custom
                         } else {
-                            custom.or_else(|| automatic(&t))
+                            custom.or_else(|| automatic(&t, source, words))
                         },
                         path,
                         missing,

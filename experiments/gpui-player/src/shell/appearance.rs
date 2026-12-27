@@ -66,18 +66,7 @@ pub(super) fn icon_pixels(index: usize, side: u32) -> image::RgbaImage {
             .thumbnail(side, side)
             .into_rgba8();
     }
-    let tree = resvg::usvg::Tree::from_data(bytes, &Default::default()).unwrap();
-    let scale = side as f32 / tree.size().width();
-    let mut pix = resvg::tiny_skia::Pixmap::new(side, side).unwrap();
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(scale, scale),
-        &mut pix.as_mut(),
-    );
-    image::RgbaImage::from_fn(side, side, |x, y| {
-        let c = pix.pixel(x, y).unwrap().demultiply();
-        image::Rgba([c.red(), c.green(), c.blue(), c.alpha()])
-    })
+    crate::controls::svg_pixels(bytes, side)
 }
 pub(super) fn logo(i: usize) -> Arc<RenderImage> {
     use std::sync::OnceLock;
@@ -239,7 +228,7 @@ impl Preferences {
     pub(super) fn icon_index(&self) -> usize {
         ICONS.iter().position(|v| v.0 == self.icon).unwrap_or(0)
     }
-    pub(super) fn init(&mut self, light: bool, win: &mut Window, cx: &mut Context<Player>) {
+    fn normalize(&mut self, light: bool) {
         self.mode
             .get_or_insert(if light { Mode::Light } else { Mode::Dark });
         self.color = self.color.min(COLORS.len() - 1);
@@ -251,6 +240,21 @@ impl Preferences {
         self.blur = self.blur.min(100);
         self.opacity = self.opacity.min(100);
         self.dim = self.dim.min(80);
+    }
+    pub(in crate::shell) fn restore(
+        &mut self,
+        mut next: Self,
+        light: bool,
+        cx: &mut Context<Player>,
+    ) {
+        next.normalize(light);
+        next.image = self.image.take();
+        std::mem::swap(&mut self.live, &mut next.live);
+        *self = next;
+        self.load_image(cx);
+    }
+    pub(super) fn init(&mut self, light: bool, win: &mut Window, cx: &mut Context<Player>) {
+        self.normalize(light);
         win.observe_window_appearance(|w, _| w.refresh()).detach();
         self.load_image(cx);
         #[cfg(target_os = "linux")]

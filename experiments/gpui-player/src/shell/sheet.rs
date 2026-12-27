@@ -14,6 +14,7 @@ pub(super) enum View {
     InfoEdit,
     LyricEdit,
     Quality,
+    Collect(u64, u64),
 }
 
 #[derive(Default)]
@@ -52,6 +53,12 @@ impl Sheet {
     }
 }
 impl Shell {
+    pub(crate) fn reduced_refresh(&self) -> bool {
+        !self.smoke && (self.state.system.economy || self.state.prefs.lightweight)
+    }
+    pub(crate) fn needs_player_frame(&self, playing: bool) -> bool {
+        self.smoke || !self.sheet.settled() || (playing && !self.reduced_refresh())
+    }
     pub(crate) fn cover_flying(&self) -> bool {
         self.sheet.flying()
     }
@@ -249,6 +256,7 @@ impl Shell {
                 View::InfoEdit => "编辑歌曲信息",
                 View::LyricEdit => "歌词编辑器",
                 View::Quality => "切换音质",
+                View::Collect(..) => "收藏到网易云歌单",
                 View::Main => unreachable!(),
             };
             panel = panel
@@ -267,6 +275,13 @@ impl Shell {
         let state = &self.state;
         let panel =
             match sheet.view {
+                View::Collect(id, epoch) => {
+                    if track.and_then(|t| self.state.heart_id(&t.url)) == Some(id) {
+                        panel.child(self.cloud.collection_picker(column(), id, epoch, cx))
+                    } else {
+                        panel.child("歌曲已切换，请重新选择")
+                    }
+                }
                 View::LyricEdit | View::InfoEdit => {
                     panel.child(self.editor.view(self.focus.clone(), h, cx))
                 }
@@ -305,6 +320,7 @@ impl Shell {
                             ("歌曲", t.title.clone()),
                             ("歌手", t.artist.clone()),
                             ("专辑", t.album.clone()),
+                            ("歌曲情绪", self.insights.label.clone()),
                             (
                                 "时长",
                                 format!(
@@ -403,7 +419,7 @@ impl Shell {
                                 .flex_none()
                                 .cursor_pointer()
                                 .child(div().flex_1().child(label))
-                                .child(if on { "已开启" } else { "已关闭" })
+                                .child(settings::Switch(label.into(), on))
                                 .on_mouse_down(MouseButton::Left, click(action)),
                         );
                     }
@@ -446,15 +462,16 @@ impl Shell {
                     use karaoke::Op;
                     let k = &state.karaoke;
                     panel
-                        .child(step(
-                            if k.enabled {
-                                "关闭卡拉 OK"
-                            } else {
-                                "启用卡拉 OK"
-                            }
-                            .into(),
-                            Vocal(Op::Toggle),
-                        ))
+                        .child(
+                            row()
+                                .px_3()
+                                .h(px(40.))
+                                .flex_none()
+                                .cursor_pointer()
+                                .child(div().flex_1().child("卡拉 OK"))
+                                .child(settings::Switch("sheet-karaoke".into(), k.enabled))
+                                .on_mouse_down(MouseButton::Left, click(Vocal(Op::Toggle))),
+                        )
                         .child(adjust(
                             "人声",
                             format!("{}%", k.vocals),
@@ -492,11 +509,20 @@ impl Shell {
                     .child(entry(1, "歌曲详情", Subpage(View::Detail)))
                     .child(entry(39, "编辑歌曲信息", Editor(editor::Op::Open(false))))
                     .when(
-                        track.is_some_and(|t| !state.sound.levels(&t.source).is_empty()),
+                        !state.prefs.hide_quality
+                            && track.is_some_and(|t| !state.sound.levels(&t.source).is_empty()),
                         |p| p.child(entry(9, "切换音质", Subpage(View::Quality))),
                     )
                     .child(entry(9, "播放统计", Go(Page::Stats)))
-                    .child(entry(20, "添加到歌单", Add(None)))
+                    .child(entry(
+                        20,
+                        if track.and_then(|t| self.state.heart_id(&t.url)).is_some() {
+                            "收藏到网易云歌单"
+                        } else {
+                            "添加到歌单"
+                        },
+                        Add(None),
+                    ))
                     .child(line())
                     .child(adjust(
                         "歌词偏移",

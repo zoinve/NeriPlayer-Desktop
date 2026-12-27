@@ -24,6 +24,8 @@ const MENU: [(&str, &str); 10] = [
     ("quit", "退出"),
 ];
 enum Event {
+    Startup,
+    Close,
     Key(i32, usize),
     Show,
     Toggle,
@@ -57,6 +59,7 @@ unsafe extern "system" fn callback(
             return false;
         };
         let event = match msg {
+            WM_CLOSE => Event::Close,
             WM_HOTKEY if (BASE..BASE + 32).contains(&(w as i32)) => {
                 Event::Key(w as i32, l as usize)
             }
@@ -122,6 +125,7 @@ fn chord(key: &str) -> Option<(u32, u32)> {
     Some((flags, vk.into()))
 }
 pub(super) struct Integration {
+    available: std::cell::Cell<bool>,
     hwnd: HWND,
     icon: NOTIFYICONDATAW,
     keys: HashMap<i32, (usize, &'static str)>,
@@ -156,11 +160,15 @@ impl Integration {
         }
         let mut this = Self {
             hwnd,
+            available: Default::default(),
             icon: data,
             keys: HashMap::new(),
             label: "不可用",
         };
         let (tx, rx) = async_channel::unbounded();
+        if std::env::args().nth(1).as_deref() == Some("--autostart") {
+            let _ = tx.try_send(Event::Startup);
+        }
         unsafe {
             if SetWindowSubclass(hwnd, Some(callback), TRAY as usize, 0) == 0 {
                 return this;
@@ -177,6 +185,8 @@ impl Integration {
             while let Ok(event) = rx.recv().await {
                 let hwnd = raw as HWND;
                 let action = match event {
+                    Event::Startup => Some("startup"),
+                    Event::Close => Some("close"),
                     Event::Menu => menu(hwnd),
                     Event::Toggle => Some("toggle_play"),
                     Event::Show => Some("show_window"),
@@ -202,6 +212,25 @@ impl Integration {
                 let Some(action) = action else { continue };
                 if player
                     .update(cx, |p, cx| match action {
+                        "startup" => {
+                            let s = p.shell.as_ref().unwrap();
+                            if s.state.prefs.start_hidden && s.desktop.available.get() {
+                                unsafe {
+                                    ShowWindow(hwnd, SW_HIDE);
+                                }
+                            }
+                        }
+                        "close" => {
+                            let s = p.shell.as_ref().unwrap();
+                            if s.state.prefs.tray && s.desktop.available.get() {
+                                unsafe {
+                                    ShowWindow(hwnd, SW_HIDE);
+                                }
+                            } else {
+                                p.checkpoint(true);
+                                cx.quit();
+                            }
+                        }
                         "show_window" => unsafe {
                             ShowWindow(
                                 hwnd,
@@ -233,7 +262,9 @@ impl Integration {
         this
     }
     fn add(&self) {
-        if unsafe { Shell_NotifyIconW(NIM_ADD, &self.icon) } == 0 {
+        self.available
+            .set(unsafe { Shell_NotifyIconW(NIM_ADD, &self.icon) } != 0);
+        if !self.available.get() {
             eprintln!("NeriPlayer tray unavailable")
         }
     }

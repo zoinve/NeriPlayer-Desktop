@@ -23,6 +23,7 @@ pub(super) enum Kind {
     Room(usize),
     ModLogin(usize),
     Lyrics,
+    DownloadName,
     Create,
     Rename,
     OnlineList(Option<u64>),

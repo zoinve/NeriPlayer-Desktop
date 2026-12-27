@@ -227,7 +227,8 @@ impl Room {
                 ))
                 .child(
                     row()
-                        .child(button(
+                        .flex_wrap()
+                        .child(settings::labeled(
                             "跟随房间队列与播放",
                             self.follow,
                             Do(Op::Follow),
@@ -342,6 +343,15 @@ async fn worker(
     rx: async_channel::Receiver<Value>,
     out: async_channel::Sender<Update>,
 ) -> Result<(), &'static str> {
+    worker_as(fields, initial, rx, out, Uuid::new_v4().to_string()).await
+}
+async fn worker_as(
+    fields: [String; 3],
+    initial: Option<LtInitialSnapshot>,
+    rx: async_channel::Receiver<Value>,
+    out: async_channel::Sender<Update>,
+    user: String,
+) -> Result<(), &'static str> {
     let [mut base, nickname, mut id] = fields;
     let mut secret = None;
     if initial.is_none() && id.starts_with("neriplayer://listen-together/join?") {
@@ -359,7 +369,6 @@ async fn worker(
     if nickname.is_empty() || nickname.chars().count() > 32 {
         return Err("请输入 1–32 字昵称");
     }
-    let user = Uuid::new_v4().to_string();
     let client = crate::shell::http()
         .http1_only()
         .redirect(reqwest::redirect::Policy::none())
@@ -556,7 +565,12 @@ async fn worker(
 }
 impl Player {
     pub(super) fn room_action(&mut self, op: Op, cx: &mut Context<Self>) {
-        let r = &mut self.shell.as_mut().unwrap().room;
+        let shell = self.shell.as_mut().unwrap();
+        if matches!(op, Op::Connect(_)) {
+            shell.save()
+        }
+        let prefs = &shell.state.prefs;
+        let r = &mut shell.room;
         match op {
             Op::Invite => {
                 if let Some(link) = r.invite.clone() {
@@ -613,7 +627,14 @@ impl Player {
                 if fields[2].contains("://") {
                     r.fields[2].clear()
                 }
-                let initial = create.then(|| snapshot(self.audio.as_ref()));
+                let user = prefs.room_id.clone();
+                let initial = create.then(|| {
+                    let mut initial = snapshot(self.audio.as_ref());
+                    initial.settings.allow_member_control = prefs.member_control;
+                    initial.settings.auto_pause_on_member_change = prefs.pause_changes;
+                    initial.settings.share_audio_links = prefs.share_links;
+                    initial
+                });
                 r.commands = Some(tx);
                 r.message = "正在连接…".into();
                 std::thread::spawn(move || {
@@ -621,7 +642,9 @@ impl Player {
                         .enable_all()
                         .build()
                         .map_err(|_| "网络初始化失败")
-                        .and_then(|rt| rt.block_on(worker(fields, initial, rx, out.clone())));
+                        .and_then(|rt| {
+                            rt.block_on(worker_as(fields, initial, rx, out.clone(), user))
+                        });
                     if let Err(e) = result {
                         let _ = out.send_blocking(Err(e));
                     }

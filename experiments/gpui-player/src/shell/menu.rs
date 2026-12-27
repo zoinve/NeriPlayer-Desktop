@@ -126,7 +126,15 @@ pub(super) fn track(d: Div, i: usize, cloud_index: Option<usize>, cx: &mut Conte
             }
             m.add(44, "下一首播放", Command::Queue(true));
             m.add(22, "添加到播放队列", Command::Queue(false));
-            m.add(21, "添加到歌单", Command::Playlist);
+            m.add(
+                21,
+                if s.state.heart_id(&t.url).is_some() {
+                    "收藏到网易云歌单"
+                } else {
+                    "添加到歌单"
+                },
+                Command::Playlist,
+            );
             m.add(45, "复制歌曲名", Command::Copy);
             if !t.artist.trim().is_empty() {
                 m.add(46, "复制歌曲信息", Command::Info)
@@ -221,11 +229,15 @@ impl Player {
                 }
             }
             Command::Playlist => {
+                if let Some(id) = s.state.heart_id(&t.url) {
+                    s.cloud.notice.clear();
+                    s.cloud.picker = Some(id);
+                    return;
+                }
                 if t.source != neri_model::TrackSource::Local {
                     s.remember(t.clone())
                 }
-                self.act(Action::Add(None), cx);
-                self.shell.as_mut().unwrap().adding = Some(vec![t.url]);
+                self.act(Action::Add(Some(i)), cx);
             }
             Command::Copy => cx.write_to_clipboard(ClipboardItem::new_string(t.title)),
             Command::Info => cx.write_to_clipboard(ClipboardItem::new_string(format!(

@@ -79,6 +79,35 @@ enum Continuation {
 }
 type Results = (Vec<(TrackInfo, u64)>, Option<Continuation>, &'static str);
 
+async fn video_cid(t: &TrackInfo, api: &BiliClient) -> Option<u64> {
+    if let Some(cid) = t
+        .album
+        .strip_prefix("Bilibili|")
+        .and_then(|v| v.parse().ok())
+        .filter(|cid| *cid > 0)
+    {
+        return Some(cid);
+    }
+    Some(api.get_video_info(&t.id).await.ok()?.cid)
+}
+pub(super) async fn sponsor_segments(
+    t: &TrackInfo,
+) -> Option<Vec<neri_platform::api::bilibili::sponsorblock::BiliSponsorBlockSegment>> {
+    use neri_platform::api::bilibili::sponsorblock::{
+        BiliSponsorBlockClient, BiliSponsorBlockTarget,
+    };
+    let cid = video_cid(t, &login::api(None).ok()?).await?;
+    let http = routing::transport("sponsorblock", 3, |b| b).ok()?;
+    Some(
+        BiliSponsorBlockClient::new(http)
+            .load_auto_skip_segments(&BiliSponsorBlockTarget {
+                bvid: t.id.clone(),
+                cid,
+                duration_ms: t.duration_ms,
+            })
+            .await,
+    )
+}
 fn video(v: BiliFavoriteVideo, album: &str) -> (TrackInfo, u64) {
     (
         track(
@@ -376,6 +405,7 @@ pub(super) async fn resolve(
     jar: Option<login::Cookies>,
     youtube: Option<neri_platform::auth::state::YouTubeAuth>,
     level: usize,
+    yt_source: &str,
 ) -> Result<(String, String), String> {
     let score = |aac: bool, rate: u64| match level {
         1 => (u64::MAX - rate.abs_diff(128000), aac as u64),
@@ -385,20 +415,7 @@ pub(super) async fn resolve(
     match t.source {
         TrackSource::Bilibili => {
             let api = login::api(jar)?;
-            let cid = match t
-                .album
-                .strip_prefix("Bilibili|")
-                .and_then(|s| s.parse::<u64>().ok())
-                .filter(|cid| *cid > 0)
-            {
-                Some(cid) => cid,
-                None => {
-                    api.get_video_info(&t.id)
-                        .await
-                        .map_err(|_| "无法读取视频信息")?
-                        .cid
-                }
-            };
+            let cid = video_cid(t, &api).await.ok_or("无法读取视频信息")?;
             let audio = api
                 .get_audio_url(&t.id, cid)
                 .await
@@ -410,9 +427,14 @@ pub(super) async fn resolve(
             Ok((audio.url, "https://www.bilibili.com/".into()))
         }
         TrackSource::Youtube => {
-            let audio = neri_platform::api::youtube::playback::resolve_audio_streams(
+            let audio = neri_platform::api::youtube::playback::resolve_audio_streams_with_source(
                 &t.id,
                 youtube.as_ref(),
+                None,
+                false,
+                false,
+                yt_source,
+                None,
             )
             .await
             .map_err(|_| "YouTube Music 请求失败")?

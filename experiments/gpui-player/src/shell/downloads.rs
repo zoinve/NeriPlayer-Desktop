@@ -124,12 +124,81 @@ fn publish(
     Err("同名文件过多".into())
 }
 
+struct Format {
+    template: String,
+    tags: bool,
+    standard: bool,
+    lines: Option<Arc<Vec<neri_library::lyrics::parser::LyricLine>>>,
+    source: usize,
+    words: bool,
+}
+fn filename(
+    t: &TrackInfo,
+    template: &str,
+) -> (String, neri_library::download_metadata::DownloadMetadata) {
+    use neri_library::{download_metadata::DownloadMetadata, downloads::DownloadedTrack};
+    use sha2::{Digest, Sha256};
+    let source = format!("{:?}", t.source).to_ascii_lowercase();
+    let metadata = DownloadMetadata::for_track(&DownloadedTrack {
+        id: t.id.clone(),
+        title: t.title.clone(),
+        artist: t.artist.clone(),
+        album: t.album.clone(),
+        duration_ms: t.duration_ms,
+        cover_url: t.cover_url.clone(),
+        source: source.clone(),
+        file_path: String::new(),
+        file_size: 0,
+        downloaded_at: 0,
+    });
+    let audio = t.id.split_once(':').map_or(t.id.as_str(), |(_, v)| v);
+    let sub = t
+        .album
+        .strip_prefix("Bilibili|")
+        .and_then(|v| v.split('|').next())
+        .unwrap_or("");
+    let id = metadata
+        .song_id
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| audio.into());
+    let hash = format!(
+        "{:x}",
+        Sha256::digest(metadata.stable_key.as_deref().unwrap_or(&t.id).as_bytes())
+    );
+    let mut name = template.to_owned();
+    for (key, value) in [
+        ("title", t.title.as_str()),
+        ("artist", &t.artist),
+        ("album", metadata.album.as_deref().unwrap_or("")),
+        (
+            "source",
+            if source == "youtube" {
+                "youtubeMusic"
+            } else {
+                &source
+            },
+        ),
+        ("id", &id),
+        ("audioId", audio),
+        ("subAudioId", sub),
+        ("hash", &hash[..12]),
+    ] {
+        name = name
+            .replace(&format!("%{key}%"), value)
+            .replace(&format!("{{{key}}}"), value)
+            .chars()
+            .take(512)
+            .collect();
+    }
+    (name, metadata)
+}
 async fn transfer(
     dir: PathBuf,
     t: TrackInfo,
     stop: Arc<AtomicBool>,
     progress: async_channel::Sender<(String, Option<f32>)>,
     remote: Option<(reqwest::Client, Vec<String>, String)>,
+    fmt: Format,
 ) -> Result<PathBuf, String> {
     let (mut res, ext, expected, duration) = if let Some((client, urls, origin)) = remote {
         let mut response = None;
@@ -242,13 +311,29 @@ async fn transfer(
                 "音频完整性检查失败"
             }
         })?;
-    publish(
-        file,
-        &dir,
-        &format!("{} - {}", t.artist, t.title),
-        &ext,
-        &stop,
-    )
+    let (name, mut meta) = filename(&t, &fmt.template);
+    if fmt.tags && !stop.load(Ordering::Acquire) {
+        use neri_library::download_metadata as tags;
+        let _ = progress.try_send(("正在写入元数据".into(), Some(1.)));
+        let mut lines = fmt.lines;
+        if lines.is_none() && t.source == neri_model::TrackSource::Netease {
+            lines = tokio::task::spawn_blocking(move || {
+                matching::automatic(&t, fmt.source, fmt.words).map(|v| v.lines)
+            })
+            .await
+            .ok()
+            .flatten();
+        }
+        if let Some(lines) = lines {
+            meta.original_lyric = tags::original_lyrics(&lines);
+            meta.original_romanized_lyric = tags::romanized_lyrics(&lines);
+        }
+        file = tags::prepare_audio_tags(file.path(), &meta, fmt.standard)
+            .map_err(|_| "写入标签失败，请关闭写入元数据后重试")?;
+        neri_library::downloads::validate_download_audio(file.path(), None, None, duration, &stop)
+            .map_err(|_| "标签写入后音频校验失败")?;
+    }
+    publish(file, &dir, &name, &ext, &stop)
 }
 impl Player {
     pub fn retry_download(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -340,6 +425,7 @@ impl Player {
         let api = s.cloud.session.clone();
         let bili = s.explore.cookies();
         let youtube = s.music.auth.clone();
+        let yt_source = s.state.prefs.yt_source();
         let j = &mut s.downloads.0[i];
         j.running = true;
         j.updated = std::time::Instant::now();
@@ -347,6 +433,31 @@ impl Player {
         j.status = "正在连接".into();
         let dir = j.dir.clone();
         let t = j.track.clone();
+        let o = &s.state.prefs;
+        let fmt = Format {
+            template: o.template.clone(),
+            tags: o.tags,
+            standard: o.standard_lrc,
+            source: o.lyric_source,
+            words: !o.prefer_lines,
+            lines: self
+                .audio
+                .as_ref()
+                .filter(|a| {
+                    a.queue
+                        .current()
+                        .is_some_and(|v| v.source == t.source && v.id == t.id)
+                        && !a.lyrics.lines.is_empty()
+                })
+                .map(|a| a.lyrics.lines.clone()),
+        };
+        let sound = if s.state.prefs.follow {
+            &s.state.sound
+        } else {
+            &s.state.prefs.downloads
+        };
+        let level = sound.level(&t.source);
+        let quality = sound.quality();
         let stop = j.stop.clone();
         let attempt = stop.clone();
         let (tx, rx) = async_channel::bounded::<(String, Option<f32>)>(1);
@@ -398,7 +509,7 @@ impl Player {
                                 let v = rt
                                     .block_on(api.get_song_download_url(
                                         t.id.parse().map_err(|_| "歌曲编号错误")?,
-                                        "standard",
+                                        quality,
                                     ))
                                     .map_err(|_| "下载地址不可用")?;
                                 if v.is_preview {
@@ -409,7 +520,7 @@ impl Player {
                                     "https://music.163.com/".into(),
                                 )
                             } else {
-                                rt.block_on(explore::resolve(&t, bili, youtube, 0))?
+                                rt.block_on(explore::resolve(&t, bili, youtube, level, yt_source))?
                             };
                             let http = routing::stream(&t.source)
                                 .read_timeout(Duration::from_secs(20))
@@ -426,7 +537,7 @@ impl Player {
                             }
                         };
                         tokio::select! {
-                            result=transfer(dir,t,stop.clone(),tx,remote)=>result,
+                            result=transfer(dir,t,stop.clone(),tx,remote,fmt)=>result,
                             _=cancelled=>Err("已取消".into())
                         }
                     })

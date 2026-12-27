@@ -1,5 +1,11 @@
 # NeriPlayer GPUI 原生客户端（迁移中）
 
+## MateBook 播放页开销对比
+
+在已点亮并解锁的 Wayland 桌面、已阻止休眠的情况下，在独立目录放置 ARM64 Release `probe`、120 秒 `Benchmark.wav`、同名 `.png` 和 60 行 `.lrc`，执行 `timeout 195 python3 -u measure-linux-player.py`。脚本仅对子进程设置 `NERI_PROFILE_PLAYER=1`，按 Demo → 完整版 → 完整版 → Demo 启动同一二进制的 `--play` 和 `--library`，两者都全屏。预热 6 秒后采样 20 秒，暂停并稳定 2 秒后再采样 10 秒。完成后保留四份 JSON。
+
+CPU 以单核 100% 计。GPU 按 MSM 驱动 `fdinfo` 的 `drm-client-id` 去重，仅统计播放器的引擎忙碌时间及周期。`busy_MHz` 是周期除以忙碌时间；DRM 驻留内存与进程内存不可直接相加。`callbacks` 是 GPUI 渲染回调频率，不代表屏幕实际呈现帧率。独立 Demo 暂停时仍申请动画帧，完整客户端有暂停停绘优化。
+
 ## Windows x64 一体包
 
 在本目录执行 `python -X utf8 build-windows.py --release --locked`，再执行 `python -X utf8 package-windows.py`。需要 MSVC、Windows SDK 和下方回归依赖。脚本检查 GUI 子系统、图标、版本信息和 DLL 导入，使用白名单打包，解压到含中文与空格的临时目录后校验文件哈希。包内程序用系统 PATH 和独立配置启动，首次导入本地文件，第二次无参数启动并恢复队列。回归通过后才将 ZIP 和 SHA256 放入 `dist`。双击解压后的 `NeriPlayer.exe` 即可运行。

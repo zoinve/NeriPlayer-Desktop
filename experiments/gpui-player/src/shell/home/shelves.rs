@@ -88,6 +88,7 @@ pub(in crate::shell) struct Browse {
     logged: bool,
     sections: HashMap<usize, Shelf>,
     images: HashMap<(String, u32), Option<Arc<RenderImage>>>,
+    loaded_images: std::collections::VecDeque<(String, u32)>,
     loading: usize,
     fetching: usize,
     pub(super) hovered: Option<(usize, usize)>,
@@ -156,11 +157,15 @@ impl Browse {
                     .spawn(async move { crate::artwork::thumbnail(&url, pixels) })
                     .await;
                 let _ = this.update(cx, |p, cx| {
-                    let b = &mut p.shell.as_mut().unwrap().home.browse;
+                    let s = p.shell.as_mut().unwrap();
+                    let limit = s.state.prefs.bytes();
+                    let b = &mut s.home.browse;
                     if Arc::ptr_eq(&generation, &b.generation) {
                         if let Some(slot) = b.images.get_mut(&key) {
+                            b.loaded_images.push_back(key);
                             *slot = image
                         }
+                        b.trim(limit);
                         b.loading -= 1;
                         cx.notify();
                     }
@@ -193,7 +198,19 @@ impl Browse {
             .sum()
     }
     pub(in crate::shell) fn clear_cache(&mut self) {
+        self.loaded_images.clear();
         self.images.clear()
+    }
+    pub(in crate::shell) fn trim(&mut self, limit: u64) {
+        let mut used = self.cache_bytes();
+        while used > limit || self.loaded_images.len() > 4096 {
+            let Some(key) = self.loaded_images.pop_front() else {
+                break;
+            };
+            if self.images.remove(&key).flatten().is_some() {
+                used = used.saturating_sub(u64::from(key.1).pow(2) * 4)
+            }
+        }
     }
     fn section(
         &mut self,

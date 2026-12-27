@@ -4,6 +4,7 @@ struct Params { audio: vec4f, palette: array<vec4f,5> }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var image: texture_2d<f32>;
 @group(0) @binding(2) var linear_filter: sampler;
+@group(0) @binding(5) var cover_image: texture_2d<f32>;
 struct Vertex {
     @builtin(position) pos: vec4f,
     @location(0) uv: vec2f,
@@ -17,6 +18,10 @@ struct Vertex {
 }
 @fragment fn field(v: Vertex) -> @location(0) vec4f {
     let signal = params.audio;
+    if signal.w > 1.5 {
+        let scale = min(vec2f(1.),vec2f(signal.x,1./signal.x));
+        return textureSampleLevel(cover_image,linear_filter,(v.uv-0.5)*scale+0.5,0.);
+    }
     let t = signal.x;
     let level = signal.y;
     let beat = signal.z;

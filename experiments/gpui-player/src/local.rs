@@ -19,6 +19,11 @@ pub struct Lyrics {
     pub hits: Vec<(f32, u64)>,
     pub word_sync: bool,
     pub size: f32,
+    pub blur_strength: f32,
+    pub advanced: bool,
+    pub threshold: u64,
+    face: usize,
+    translation_size: i16,
     pub spacing: f32,
     pub centered: bool,
     browse: Option<(f32, std::time::Instant)>,
@@ -95,18 +100,38 @@ impl Lyrics {
         Self::build(
             Arc::new(lines),
             (true, true),
+            100,
+            0,
             source.unwrap_or(neri_library::lyrics::LyricSource::Local),
         )
     }
-    pub fn configure(&mut self, translation: bool, roman: bool, words: bool) {
-        if self.languages != (translation, roman) {
-            *self = Self::build(self.lines.clone(), (translation, roman), self.source);
+    pub fn configure(
+        &mut self,
+        translation: bool,
+        roman: bool,
+        words: bool,
+        translation_size: i16,
+        face: usize,
+    ) {
+        if self.languages != (translation, roman)
+            || self.translation_size != translation_size
+            || self.face != face
+        {
+            *self = Self::build(
+                self.lines.clone(),
+                (translation, roman),
+                translation_size,
+                face,
+                self.source,
+            );
         }
         self.word_sync = words;
     }
     fn build(
         lines: Arc<Vec<LyricLine>>,
         languages: (bool, bool),
+        translation_size: i16,
+        face: usize,
         origin: neri_library::lyrics::LyricSource,
     ) -> Self {
         let source = lines.clone();
@@ -136,7 +161,8 @@ impl Lyrics {
                         if !languages.1 {
                             line.roman = None
                         }
-                        let (tile, words, width) = raster(&mut ctx, &line);
+                        let (tile, words, width) =
+                            raster(&mut ctx, &line, translation_size as f32 / 100., face);
                         if tx.send((i, tile, words, width)).is_err() {
                             return;
                         }
@@ -155,6 +181,11 @@ impl Lyrics {
             hits: vec![],
             word_sync: true,
             size: 40.,
+            blur_strength: 1.,
+            face,
+            advanced: true,
+            threshold: 700,
+            translation_size,
             spacing: 85.,
             centered: false,
             browse: None,
@@ -230,6 +261,18 @@ impl Lyrics {
         let i = usize::try_from(i).ok()?;
         (self.slots[i % 16] == Some(i)).then_some(i % 16)
     }
+    pub fn emphasis(&self, i: usize, ms: u64) -> f32 {
+        if !self.advanced || !self.word_sync {
+            return 0.;
+        }
+        self.timings[i % 16]
+            .iter()
+            .find_map(|&(start, duration, _, _)| {
+                (duration >= self.threshold && ms >= start && ms - start < duration)
+                    .then(|| (std::f32::consts::PI * (ms - start) as f32 / duration as f32).sin())
+            })
+            .unwrap_or(0.)
+    }
     pub fn cursor(&self, i: usize, ms: u64) -> Option<(f32, f32)> {
         if !self.word_sync {
             return None;
@@ -258,9 +301,18 @@ impl Lyrics {
     }
 }
 
-fn raster(ctx: &mut ScaleContext, line: &LyricLine) -> (Vec<u8>, Vec<(u64, u64, f32, f32)>, f32) {
-    let font =
-        FontRef::from_index(include_bytes!(concat!(env!("NERI_ASSETS"), "/Bold.ttf")), 0).unwrap();
+fn raster(
+    ctx: &mut ScaleContext,
+    line: &LyricLine,
+    translation_scale: f32,
+    face: usize,
+) -> (Vec<u8>, Vec<(u64, u64, f32, f32)>, f32) {
+    let bytes: &[u8] = match face {
+        1 => include_bytes!(concat!(env!("NERI_ASSETS"), "/Regular.ttf")),
+        2 => include_bytes!(concat!(env!("NERI_ASSETS"), "/Semibold.ttf")),
+        _ => include_bytes!(concat!(env!("NERI_ASSETS"), "/Bold.ttf")),
+    };
+    let font = FontRef::from_index(bytes, 0).unwrap();
     let mut mask = GrayImage::new(1664, 160);
     let mut timing = vec![];
     let mut extent = 0_f32;
@@ -314,7 +366,7 @@ fn raster(ctx: &mut ScaleContext, line: &LyricLine) -> (Vec<u8>, Vec<(u64, u64, 
     match (roman, translation) {
         (Some(r), Some(tr)) => {
             draw(&line.text, 54., 57, 1.);
-            draw(tr, 36., 103, 0.78);
+            draw(tr, 36. * translation_scale, 103, 0.78);
             draw(r, 30., 143, 0.8);
         }
         (Some(r), None) => {
@@ -323,7 +375,7 @@ fn raster(ctx: &mut ScaleContext, line: &LyricLine) -> (Vec<u8>, Vec<(u64, u64, 
         }
         (None, Some(tr)) => {
             draw(&line.text, 68., 80, 1.);
-            draw(tr, 38., 132, 0.7);
+            draw(tr, 38. * translation_scale, 132, 0.7);
         }
         (None, None) => draw(&line.text, 80., 110, 1.),
     }

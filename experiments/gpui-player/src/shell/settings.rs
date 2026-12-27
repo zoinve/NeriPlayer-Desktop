@@ -2,6 +2,77 @@ use super::Action::*;
 use super::*;
 use std::time::Instant;
 
+#[derive(gpui::IntoElement)]
+pub(super) struct Switch(pub SharedString, pub bool);
+
+impl gpui::RenderOnce for Switch {
+    fn render(self, win: &mut Window, cx: &mut App) -> impl IntoElement {
+        let motion = win.use_keyed_state(self.0, cx, |_, _| {
+            std::cell::RefCell::new(chrome::Transition::default())
+        });
+        let a = motion
+            .read(cx)
+            .borrow_mut()
+            .sample(self.1, 180., [0.2, 0., 0., 1.], win);
+        let (accent, ink) = appearance::button_colors(cx);
+        div()
+            .flex_none()
+            .relative()
+            .w(px(48.))
+            .h(px(28.))
+            .rounded_full()
+            .bg(rgb(if ink == 0xffffff { 0xdad9df } else { 0x54535e }))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_full()
+                    .bg(rgb(accent))
+                    .opacity(a),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(6. + 17. * a))
+                    .top(px(6. - 3. * a))
+                    .size(px(16. + 6. * a))
+                    .rounded_full()
+                    .bg(rgb(appearance::mix(0xffffff, ink, a)))
+                    .shadow_sm(),
+            )
+    }
+}
+
+pub(super) fn toggle(
+    key: impl Into<SharedString>,
+    on: bool,
+    action: super::Action,
+    cx: &Context<super::Player>,
+) -> Div {
+    row()
+        .flex_none()
+        .h(px(34.))
+        .cursor_pointer()
+        .child(Switch(key.into(), on))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |p, _, _, cx| p.act(action, cx)),
+        )
+}
+
+pub(super) fn labeled(
+    label: &'static str,
+    on: bool,
+    action: super::Action,
+    cx: &Context<super::Player>,
+) -> Div {
+    row()
+        .gap_2()
+        .flex_none()
+        .child(preferences::tr(label))
+        .child(toggle(label, on, action, cx))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Tab {
     #[default]
@@ -16,6 +87,7 @@ pub(super) enum Tab {
     Playback,
     Quality,
     Audio,
+    Effects,
     Vocal,
     Accounts,
     Local,
@@ -36,7 +108,7 @@ pub(super) enum Element {
     Dock,
 }
 use Tab::{Accounts, Audio, Backup, Desktop, General, Local, Lyrics, Playback, Vocal};
-const TABS: [(Tab, u8, &str, &str); 21] = [
+const TABS: [(Tab, u8, &str, &str); 22] = [
     (General, 11, "常规", "应用设置与偏好"),
     (
         Tab::Home,
@@ -58,6 +130,7 @@ const TABS: [(Tab, u8, &str, &str); 21] = [
     (Playback, 1, "播放与音效", "播放速度、定时暂停与均衡器"),
     (Tab::Quality, 28, "音质", "各平台的默认播放音质"),
     (Audio, 19, "音频输出", "选择输出设备与播放方式"),
+    (Tab::Effects, 39, "音效", "设备预设、均衡器与动态处理"),
     (Vocal, 39, "卡拉 OK", "人声分离模型与混音"),
     (Accounts, 36, "账号", "登录凭据与听歌记录"),
     (Local, 37, "本地音乐", "添加和管理音乐来源"),
@@ -69,34 +142,42 @@ const TABS: [(Tab, u8, &str, &str); 21] = [
     (Tab::Performance, 49, "性能", "渲染与诊断日志"),
     (Tab::About, 47, "关于", "版本信息与项目链接"),
 ];
-const TERMS: [&str; 21] = [
-    "应用 偏好",
+const TERMS: [&str; 22] = [
+    "应用 偏好 语言 默认启动页面 关闭到托盘 自动启动 开机自启 启动到托盘 轻量模式",
     "首页栏目 调整顺序 显示 隐藏 雷达 继续收听 热力 榜单 推荐歌单 搜索历史 国际化 YouTube Music 今日精选 为你推荐",
     "键盘 鼠标 侧键 录制 热键 绑定 快进 快退 静音 音量 播放 暂停 上一首 下一首",
     "mod 安装 脚本 来源 权限 音源 扩展 包",
     "浅色 深色 跟随系统 强调色 封面取色 背景偏色 强度 文字大小 应用字体 界面缩放 壁纸 模糊 不透明度 暗化 应用图标 托盘 增强毛玻璃 半径 glass blur",
-    "封面样式 黑胶 唱片 卡片 音源徽标 正在播放标题 底部工具栏 动态背景 音频信息 格式 码率 声道 采样率 位深",
-    "歌词字号 行距 翻译 注音 逐字高亮 居中对齐 歌词模糊 偏移 匹配 导入",
-    "桌面歌词 双句 配色 注音 翻译",
-    "倍速 定时关闭 均衡器 音效",
-    "网易云音乐 无损 Hi-Res YouTube Music Bilibili 哔哩哔哩 节省流量",
-    "音频设备 输出 采样率",
+    "封面样式 黑胶 唱片 卡片 音源徽标 正在播放标题 底部工具栏 动态背景 封面模糊背景 背景暗化 音频律动 音质切换 音频信息 格式 码率 声道 采样率 位深",
+    "歌词字体 歌词字号 行距 翻译字号 注音 逐字高亮 居中对齐 歌词模糊 强度 偏移 匹配 导入 高级歌词动画 长音动画触发时长 默认歌词源",
+    "桌面歌词 双句 配色 注音 翻译 字体 字重 字距 最大宽度 副行字号 描边 阴影模糊 发光 背景 不透明度",
+    "倍速 定时关闭 均衡器 音效 双击播放 上一首重新播放 记住进度 播放模式 长音频 淡入 淡出 切歌交叉淡化 B站 SponsorBlock 赞助片段 歌曲情绪 分析来源 节拍",
+    "网易云音乐 无损 Hi-Res YouTube Music Bilibili 哔哩哔哩 节省流量 本地音频兜底",
+    "音频设备 独占输出 采样率 多声道动态范围压缩",
+    "音效 DSP 预设 均衡器 参数均衡器 低音 高频 立体声 混响 压缩 限幅 扬声器",
     "人声 伴奏 分离 模型 卡拉 OK",
-    "网易云音乐 记住登录 同步听歌记录",
+    "网易云音乐 记住登录 同步听歌记录 YouTube Music 内容语言 地区 隐藏露骨内容 音乐视频",
     "本地文件 文件夹 重新扫描 来源",
-    "迁移 导出 导入 GitHub WebDAV 备份 恢复",
-    "昵称 地址 邀请",
-    "下载管理 下载目录 取消 并行",
+    "迁移 导出 导入 GitHub WebDAV 备份 恢复 配置 设置",
+    "昵称 地址 邀请 成员控制 自动暂停 分享音频链接 重置身份",
+    "下载管理 下载目录 取消 并行 下载音质 跟随播放 格式 元数据 内嵌歌词",
     "空间 清理 缩略图 封面",
-    "绕过系统代理 自定义 HTTP SOCKS5 DNS DoH Cloudflare Google Quad9 AdGuard 连接测试",
+    "绕过系统代理 自定义代理 GitHub代理 HTTP SOCKS5 DNS DoH Cloudflare Google Quad9 AdGuard 连接测试",
     "低性能模式 写入文件 日志",
-    "开发者 调试 崩溃 GitHub FFmpeg",
+    "开发者 调试 崩溃 GitHub FFmpeg 软件更新 自动检查 构建时间 UUID",
 ];
 pub(super) fn results(q: &str) -> impl Iterator<Item = (Tab, String)> {
     let words = q.to_lowercase();
     TABS.into_iter().filter_map(move |(tab, _, name, desc)| {
         let terms = TERMS[tab as usize];
-        let haystack = format!("{name} {desc} {terms}").to_lowercase();
+        let tr = |s: &str| preferences::tr(s.to_owned());
+        let title = tr(name);
+        let mut haystack = format!("{name} {desc} {terms} {title} {}", tr(desc));
+        for term in terms.split_whitespace() {
+            haystack.push(' ');
+            haystack.push_str(&tr(term));
+        }
+        let haystack = haystack.to_lowercase();
         let matches = |s: &str| s.to_lowercase().contains(words.trim());
         words
             .split_whitespace()
@@ -104,14 +185,14 @@ pub(super) fn results(q: &str) -> impl Iterator<Item = (Tab, String)> {
             .then(|| {
                 let label = terms
                     .split_whitespace()
-                    .find(|v| matches(v))
+                    .find(|v| matches(v) || matches(&tr(v)))
                     .unwrap_or(name);
                 (
                     tab,
-                    if label == name {
-                        name.into()
+                    if label == name || tr(label) == title {
+                        title.to_string()
                     } else {
-                        format!("{name} · {label}")
+                        format!("{title} · {}", tr(label))
                     },
                 )
             })
@@ -124,7 +205,6 @@ pub(super) struct Panel {
     changed: Option<Instant>,
     nav_scroll: ScrollHandle,
     nav_target: Option<(Tab, bool, bool)>,
-    switches: [chrome::Transition; 23],
     pub(super) test_scroll: Option<ScrollHandle>,
 }
 impl Panel {
@@ -190,7 +270,7 @@ impl Panel {
             search
                 .cursor_pointer()
                 .text_color(rgb(muted))
-                .child("搜索设置")
+                .child(preferences::tr("搜索设置"))
                 .child(div().flex_1())
                 .child(div().text_xs().child(s.bindings.search_label()))
                 .on_mouse_down(
@@ -213,7 +293,12 @@ impl Panel {
             vec![]
         };
         if filtering && found.is_empty() {
-            nav = nav.child(div().p_3().text_color(rgb(muted)).child("未找到相关设置"))
+            nav = nav.child(
+                div()
+                    .p_3()
+                    .text_color(rgb(muted))
+                    .child(preferences::tr("没有找到相关设置")),
+            )
         }
         for (tab, icon, name, _) in TABS {
             let hit = found.iter().find(|(t, _)| *t == tab);
@@ -223,11 +308,12 @@ impl Panel {
             if !filtering
                 && !narrow
                 && let Some(group) = match tab {
-                    General => Some("应用"),
-                    Tab::Appearance => Some("界面"),
-                    Playback => Some("音频"),
-                    Accounts => Some("数据"),
-                    Tab::Downloads => Some("系统"),
+                    General => Some("基本"),
+                    Tab::Appearance => Some("外观与歌词"),
+                    Playback => Some("播放与声音"),
+                    Accounts => Some("账号与同步"),
+                    Tab::Downloads => Some("下载与网络"),
+                    Tab::Performance => Some("其他"),
                     _ => None,
                 }
             {
@@ -238,7 +324,7 @@ impl Panel {
                         .px_3()
                         .text_color(rgb(muted))
                         .text_size(px(12.))
-                        .child(group),
+                        .child(preferences::tr(group)),
                 );
                 index += 1;
             }
@@ -246,29 +332,28 @@ impl Panel {
                 self.nav_scroll.scroll_to_item(index)
             }
             index += 1;
-            nav =
-                nav.child(
-                    row()
-                        .flex_none()
-                        .h(px(42.))
-                        .px_3()
-                        .rounded_xl()
-                        .cursor_pointer()
-                        .when(tab == self.tab, |d| {
-                            d.bg(rgba(accent << 8 | 0x26))
-                                .text_color(rgb(accent))
-                                .font_weight(FontWeight::SEMIBOLD)
-                        })
-                        .hover(|d| d.bg(rgba(0x9581ec24)))
-                        .child(symbol(icon, 20.))
-                        .child(div().truncate().child(
-                            hit.map_or_else(|| name.to_string(), |(_, label)| label.clone()),
-                        ))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |p, _, _, cx| p.act(Preferences(tab), cx)),
-                        ),
-                );
+            nav = nav.child(
+                row()
+                    .flex_none()
+                    .h(px(42.))
+                    .px_3()
+                    .rounded_xl()
+                    .cursor_pointer()
+                    .when(tab == self.tab, |d| {
+                        d.bg(rgba(accent << 8 | 0x26))
+                            .text_color(rgb(accent))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .hover(|d| d.bg(rgba(0x9581ec24)))
+                    .child(symbol(icon, 20.))
+                    .child(div().truncate().child(preferences::tr(
+                        hit.map_or_else(|| name.to_string(), |(_, label)| label.clone()),
+                    )))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |p, _, _, cx| p.act(Preferences(tab), cx)),
+                    ),
+            );
         }
         let (_, _, title, desc) = TABS[self.tab as usize];
         let t = self
@@ -279,7 +364,7 @@ impl Panel {
         }
         let f = chrome::ease(t, [0.2, 0., 0., 1.]);
         let mut body = column().gap_3().pt(px(12. * (1. - f))).opacity(f);
-        let mut group =
+        let group =
             |label: &'static str,
              items: &[(usize, u8, &'static str, &'static str, bool, super::Action)]| {
                 let mut cards = column()
@@ -290,32 +375,7 @@ impl Panel {
                     .when(!s.has_glass(), |d| d.bg(rgb(s.card())))
                     .children(s.glass_layer(16.));
                 for (i, &(slot, icon, name, note, on, action)) in items.iter().enumerate() {
-                    let a = self.switches[slot].sample(on, 180., [0.2, 0., 0., 1.], win);
-                    let track = div()
-                        .flex_none()
-                        .relative()
-                        .w(px(48.))
-                        .h(px(28.))
-                        .rounded_full()
-                        .bg(rgb(if s.light { 0xdad9df } else { 0x54535e }))
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .rounded_full()
-                                .bg(rgb(accent))
-                                .opacity(a),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(6. + 17. * a))
-                                .top(px(6. - 3. * a))
-                                .size(px(16. + 6. * a))
-                                .rounded_full()
-                                .bg(rgb(if s.light || !on { 0xffffff } else { 0x36275d }))
-                                .shadow_sm(),
-                        );
+                    let track = Switch(format!("settings-{slot}").into(), on);
                     cards = cards.child(
                         row()
                             .gap(px(14.))
@@ -330,9 +390,19 @@ impl Panel {
                                     .min_w_0()
                                     .py_3()
                                     .when(i > 0, |r| r.border_t_1().border_color(rgba(line)))
-                                    .child(column().flex_1().min_w_0().gap_1().child(name).child(
-                                        div().text_size(px(12.)).text_color(rgb(muted)).child(note),
-                                    ))
+                                    .child(
+                                        column()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_1()
+                                            .child(preferences::tr(name))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.))
+                                                    .text_color(rgb(muted))
+                                                    .child(preferences::tr(note)),
+                                            ),
+                                    )
                                     .child(track),
                             )
                             .on_mouse_down(
@@ -350,25 +420,12 @@ impl Panel {
                             .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(muted))
-                            .child(label),
+                            .child(preferences::tr(label)),
                     )
                     .child(cards)
             };
         let ui = s.player_ui;
         body = match self.tab {
-            Tab::Network => body.when(s.system.proxy.is_empty(), |body| {
-                body.child(group(
-                    "连接",
-                    &[(
-                        20,
-                        54,
-                        "绕过系统代理",
-                        "新建 HTTP 连接直接访问服务器",
-                        s.system.direct,
-                        System(diagnostics::Op::Direct),
-                    )],
-                ))
-            }),
             Tab::Performance => body
                 .child(group(
                     "渲染",
@@ -376,7 +433,7 @@ impl Panel {
                         21,
                         49,
                         "低性能模式",
-                        "暂停播放页背景流动，保留歌词与播放进度",
+                        "停用动态背景，播放页按约 30 帧刷新，保留歌词与播放进度",
                         s.system.economy,
                         System(diagnostics::Op::Economy),
                     )],
@@ -600,7 +657,7 @@ impl Panel {
                 div()
                     .text_size(px(28.))
                     .font_weight(FontWeight::BOLD)
-                    .child(title),
+                    .child(preferences::tr(title)),
             )
             .child(
                 div()
@@ -608,7 +665,7 @@ impl Panel {
                     .mb_6()
                     .text_color(rgb(muted))
                     .text_size(px(13.))
-                    .child(desc),
+                    .child(preferences::tr(desc)),
             )
             .child(
                 div()

@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::sync::Arc;
 mod browse;
 mod detail;
+mod hearts;
 mod manage;
 mod saved;
 mod search;
@@ -59,10 +60,11 @@ pub(super) struct Cloud {
     account: Option<(u64, String)>,
     lists: Vec<manage::Playlist>,
     pending: Option<Change>,
+    pub(super) picker: Option<u64>,
     writing: bool,
-    notice: String,
+    pub(super) notice: String,
     liked: Option<HashSet<u64>>,
-    changing: HashSet<u64>,
+    hearts: hearts::Sync,
     qr: Option<Arc<RenderImage>>,
     pub(super) epoch: u64,
     request: u64,
@@ -366,49 +368,6 @@ impl Cloud {
         }
         .tracks())
     }
-    pub(super) fn like(&mut self, id: u64, cx: &mut Context<Player>) {
-        let (Some(api), Some(ids)) = (self.session.clone(), self.liked.as_ref()) else {
-            return;
-        };
-        let Some(account) = api.comment_account() else {
-            return;
-        };
-        if !self.changing.insert(id) {
-            return;
-        }
-        let epoch = self.epoch;
-        let target = !ids.contains(&id);
-        cx.spawn(async move |this, cx| {
-            let success = cx
-                .background_executor()
-                .spawn(async move {
-                    let Ok(rt) = runtime() else { return false };
-                    rt.block_on(api.set_like_as(&account, id, target))
-                        .is_ok_and(|v| number(&v["code"]) == Some(200))
-                })
-                .await;
-            let _ = this.update(cx, |p, cx| {
-                let c = &mut p.shell.as_mut().unwrap().cloud;
-                if epoch != c.epoch {
-                    return;
-                }
-                c.changing.remove(&id);
-                if success {
-                    if let Some(ids) = &mut c.liked {
-                        if target {
-                            ids.insert(id);
-                        } else {
-                            ids.remove(&id);
-                        }
-                    }
-                } else {
-                    c.message = "红心更新失败，请稍后重试".into()
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
     pub(super) fn song_count(&self) -> usize {
         self.rows.iter().filter(|r| r.target.is_none()).count()
     }
@@ -519,6 +478,7 @@ impl Cloud {
                                 c.account = Some((uid, name));
                                 c.lists = lists;
                                 c.liked = liked;
+                                c.request_hearts();
                                 c.message.clear();
                                 if s.state.remember && !s.smoke {
                                     c.persist();
@@ -539,6 +499,9 @@ impl Cloud {
         .detach();
     }
     pub(super) fn load(&mut self, section: Section, cx: &mut Context<Player>) {
+        if matches!(section, Section::Playlist(id) if self.is_heart_list(id)) {
+            self.request_hearts();
+        }
         if let Some(old) = self.section {
             if old != section
                 && !matches!((old,section),(Section::Artist(a),Section::ArtistAlbums(b))|(Section::ArtistAlbums(a),Section::Artist(b)) if a==b)
@@ -639,7 +602,6 @@ impl Cloud {
                 Section::Featured,
                 Section::Daily,
                 Section::Recent,
-                Section::Drive,
                 Section::Following,
                 Section::Saved,
             ]
@@ -797,7 +759,17 @@ impl Cloud {
                                             .cursor_pointer()
                                             .on_mouse_down(
                                                 MouseButton::Left,
-                                                cx.listener(move |p, _, _, cx| {
+                                                cx.listener(move |p, e: &MouseDownEvent, _, cx| {
+                                                    if !p
+                                                        .shell
+                                                        .as_ref()
+                                                        .unwrap()
+                                                        .state
+                                                        .prefs
+                                                        .play_click(e.click_count)
+                                                    {
+                                                        return;
+                                                    }
                                                     p.act(Action::PlayCloud(index), cx)
                                                 }),
                                             )
@@ -853,13 +825,7 @@ impl Cloud {
                                     .when_some(cloud.liked.as_ref(), |d, ids| {
                                         let liked = ids.contains(&item.id);
                                         d.child(button(
-                                            if cloud.changing.contains(&item.id) {
-                                                "…"
-                                            } else if liked {
-                                                "♥"
-                                            } else {
-                                                "♡"
-                                            },
+                                            if liked { "♥" } else { "♡" },
                                             liked,
                                             Action::CloudLike(item.id),
                                             cx,
@@ -904,6 +870,7 @@ impl Cloud {
     pub(super) fn verify(&mut self) {
         self.verify_browse();
         self.verify_management();
+        hearts::verify();
         let v = serde_json::json!({"weekData":[{"playCount":9,"song":{"id":42,"name":"Morning","ar":[{"name":"Native"}],"dt":15000}}],"allData":[{"playCount":23,"song":{"id":42,"name":"Morning"}}],"data":{"list":[{"data":{"id":42,"name":"Morning"}}]}});
         self.rows = parse(&v, "/weekData").unwrap();
         assert_eq!(self.rows[0].count, Some(9));

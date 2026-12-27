@@ -9,6 +9,13 @@ use std::sync::{
 #[path = "../../examples/netease-history.rs"]
 mod fixture;
 
+pub(crate) fn check_hearts() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let (api, uid) = fixture::login().await.expect("authenticated account");
+        cloud::Cloud::check_heart_metadata(&api, uid).await;
+    });
+}
+
 pub(super) struct Run {
     pub(super) dir: PathBuf,
     pub(super) api: Arc<NeteaseClient>,

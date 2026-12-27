@@ -1,8 +1,35 @@
 use image::{ImageReader, RgbaImage};
 use std::{io::Cursor, sync::Arc};
+pub(crate) mod disk;
 pub struct Cover {
     pub image: Arc<gpui::RenderImage>,
     pub colors: [[f32; 4]; 5],
+    backdrop: Option<RgbaImage>,
+    cached: Option<(u8, u8, Arc<Vec<u8>>)>,
+}
+impl Cover {
+    pub fn background(&mut self, blur: u8, dark: u8) -> Option<Arc<Vec<u8>>> {
+        if let Some((b, d, image)) = &self.cached
+            && (*b, *d) == (blur, dark)
+        {
+            return Some(image.clone());
+        }
+        let src = self.backdrop.as_ref()?;
+        let mut image = if blur == 0 {
+            src.clone()
+        } else {
+            image::imageops::fast_blur(src, blur as f32 * 0.45)
+        };
+        for p in image.pixels_mut() {
+            for v in &mut p.0[..3] {
+                *v = (*v as u16 * (100 - dark.min(100)) as u16 / 100) as u8
+            }
+            p.0[3] = 255;
+        }
+        let bytes = Arc::new(image.into_raw());
+        self.cached = Some((blur, dark, bytes.clone()));
+        Some(bytes)
+    }
 }
 const MAX: usize = 12 * 1024 * 1024;
 pub fn local(path: Option<&str>) -> Option<Cover> {
@@ -54,6 +81,12 @@ fn remote_size(raw: &str, size: u32) -> Option<Cover> {
         }
         url.to_string()
     };
+    let path = address(&url).and_then(|_| disk::key(&url));
+    if let Some(file) = &path
+        && let Some(cover) = local_size(file, size)
+    {
+        return Some(cover);
+    }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -78,7 +111,18 @@ fn remote_size(raw: &str, size: u32) -> Option<Cover> {
         }
         Some(bytes)
     })?;
-    decode_size(&bytes, size)
+    let cover = decode_size(&bytes, size)?;
+    if let Some(path) = path {
+        disk::save(&path, &bytes)
+    }
+    Some(cover)
+}
+fn local_size(path: &std::path::Path, size: u32) -> Option<Cover> {
+    let m = path.symlink_metadata().ok()?;
+    if !m.is_file() || m.len() > MAX as u64 {
+        return None;
+    }
+    decode_size(&std::fs::read(path).ok()?, size)
 }
 fn decode(data: &[u8]) -> Option<Cover> {
     decode_size(data, 680)
@@ -98,6 +142,8 @@ fn decode_size(data: &[u8], size: u32) -> Option<Cover> {
             .ok()?
             .resize_to_fill(size, size, image::imageops::FilterType::Triangle);
     Some(Cover {
+        backdrop: (size >= 680).then(|| pic.thumbnail(192, 192).into_rgba8()),
+        cached: None,
         colors: palette(&pic.thumbnail(64, 64).into_rgba8()),
         image: crate::controls::texture(pic.into_rgba8()),
     })

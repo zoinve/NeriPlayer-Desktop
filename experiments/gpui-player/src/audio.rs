@@ -46,6 +46,7 @@ pub struct Audio {
     pub ended: bool,
     pub managed: bool,
     pub lan_seek: Option<tokio::sync::mpsc::Sender<u64>>,
+    pub fade: Option<(std::sync::Arc<()>, bool)>,
     // Keep range reads and prefetch alive for the lifetime of the decoder.
     runtime: Option<tokio::runtime::Runtime>,
 }
@@ -177,6 +178,7 @@ impl Audio {
             raw: 0.,
             managed: false,
             lan_seek: None,
+            fade: None,
             ended: false,
         }
     }

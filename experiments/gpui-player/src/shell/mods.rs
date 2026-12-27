@@ -2063,8 +2063,8 @@ impl Panel {
                     row()
                         .child(icon_button(42, false, Mod(Cancel), cx))
                         .child(info.name.clone())
-                        .child(button(
-                            if v.enabled { "已启用" } else { "已停用" },
+                        .child(settings::toggle(
+                            format!("mod-{}", info.id),
                             v.enabled,
                             Mod(Toggle),
                             cx,

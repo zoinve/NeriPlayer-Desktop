@@ -7,6 +7,7 @@ use neri_model::TrackSource;
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 mod backup;
+mod config;
 pub(crate) mod replica;
 
 #[derive(Default)]
@@ -49,6 +50,12 @@ impl Preview {
                     )),
             )
             .child("跨设备备份 · 在线歌曲的歌单、喜欢、最近播放和单曲偏移；本地文件请用 M3U8")
+            .child(
+                row()
+                    .child(button("导出配置", false, Action::ConfigBackup(true), cx))
+                    .child(button("导入配置", false, Action::ConfigBackup(false), cx)),
+            )
+            .child("原生版配置 · 外观、播放、音效、歌词和首页布局，不含登录信息及本机路径")
             .child(
                 row()
                     .child(button(

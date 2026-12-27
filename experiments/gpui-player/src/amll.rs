@@ -88,6 +88,7 @@ pub fn layout(w: f32, h: f32, t: f32, blur: bool, mut lyrics: Option<&mut crate:
     let left = crate::controls::lyric_left(w);
     let spacing = lyrics.as_ref().map_or(85., |l| l.spacing);
     let browse = lyrics.as_ref().is_some_and(|l| l.browsing());
+    let advanced = lyrics.as_ref().is_none_or(|l| l.advanced);
     let (origin, shift) = lyrics.as_ref().map_or((current, 0.), |l| l.anchor(current));
     let mut delay = 0.;
     let mut step = 0.05;
@@ -124,7 +125,12 @@ pub fn layout(w: f32, h: f32, t: f32, blur: bool, mut lyrics: Option<&mut crate:
                 step /= 1.05;
             }
         }
-        let center = target + if browse { 0. } else { spacing * position(dt) };
+        let center = target
+            + if browse || !advanced {
+                0.
+            } else {
+                spacing * position(dt)
+            };
         if center < -spacing * 0.5 || center > height + spacing * 0.5 {
             continue;
         }
@@ -134,21 +140,32 @@ pub fn layout(w: f32, h: f32, t: f32, blur: bool, mut lyrics: Option<&mut crate:
             _ => 0.,
         }
         .clamp(0., 1.);
-        let zoom = (0.97 + 0.03 * factor)
-            * if let Some(lines) = lyrics.as_ref() {
-                // Fit ink, not the fixed GPU tile: short lines retain their native size.
-                ((w - left - 32.) / lines.width(id)).clamp(0.3, lines.size / 40.)
-            } else {
-                1.
-            };
-        let y = top + center;
+        let emphasis = if n == 0 && !browse {
+            lyrics
+                .as_ref()
+                .map_or(0., |l| l.emphasis(current as usize, (t * 1000.) as u64))
+        } else {
+            0.
+        };
+        let zoom = (if advanced {
+            0.97 + 0.03 * factor + 0.025 * emphasis
+        } else {
+            1.
+        }) * if let Some(lines) = lyrics.as_ref() {
+            // Fit ink, not the fixed GPU tile: short lines retain their native size.
+            ((w - left - 32.) / lines.width(id)).clamp(0.3, lines.size / 40.)
+        } else {
+            1.
+        };
+        let y = top + center - 3. * emphasis;
         let x = if let Some(l) = lyrics.as_ref().filter(|l| l.centered) {
             left + (w - left - 32. - l.width(id) * zoom) * 0.5
         } else {
             left - 8. + 8. * zoom
         };
         let sigma = if blur && !browse {
-            radius(n + 1) + (radius(n) - radius(n + 1)) * transition
+            (radius(n + 1) + (radius(n) - radius(n + 1)) * transition)
+                * lyrics.as_ref().map_or(1., |l| l.blur_strength)
         } else {
             0.
         };

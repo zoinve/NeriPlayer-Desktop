@@ -21,6 +21,17 @@ pub(super) struct Style {
     detail: usize,
     track: bool,
     bold: bool,
+    font: usize,
+    width: i16,
+    spacing: i16,
+    secondary: i16,
+    stroke: i16,
+    shadow: i16,
+    glow: i16,
+    opacity: i16,
+    background: usize,
+    alpha: i16,
+    weight: i16,
 }
 impl Default for Style {
     fn default() -> Self {
@@ -33,6 +44,17 @@ impl Default for Style {
             detail: 0,
             track: true,
             bold: true,
+            font: 0,
+            width: 1200,
+            spacing: 0,
+            secondary: 55,
+            stroke: 0,
+            shadow: 0,
+            glow: 0,
+            opacity: 100,
+            background: 0,
+            alpha: 100,
+            weight: 700,
         }
     }
 }
@@ -46,6 +68,9 @@ pub(super) enum Edit {
     Detail,
     Track,
     Bold,
+    Font,
+    Background,
+    Adjust(usize, i16),
     Reset,
 }
 impl Style {
@@ -59,23 +84,90 @@ impl Style {
             Sweep => self.sweep = (self.sweep % 3 + 1) % 3,
             Detail => self.detail = (self.detail % 5 + 1) % 5,
             Track => self.track = !self.track,
-            Bold => self.bold = !self.bold,
+            Bold => {
+                self.bold = !self.bold;
+                self.weight = if self.bold { 700 } else { 400 }
+            }
+            Font => self.font = (self.font % FONTS.len() + 1) % FONTS.len(),
+            Background => self.background = (self.background % 3 + 1) % 3,
+            Adjust(i, d) => {
+                let (v, min, max) = match i {
+                    0 => (&mut self.width, 300, 3000),
+                    1 => (&mut self.spacing, 0, 4),
+                    2 => (&mut self.secondary, 30, 100),
+                    3 => (&mut self.stroke, 0, 5),
+                    4 => (&mut self.shadow, 0, 16),
+                    5 => (&mut self.glow, 0, 16),
+                    6 => (&mut self.opacity, 10, 100),
+                    7 => (&mut self.alpha, 0, 100),
+                    _ => (&mut self.weight, 100, 900),
+                };
+                *v = v.saturating_add(d).clamp(min, max);
+                if i == 8 {
+                    self.bold = self.weight >= 600
+                }
+            }
             Reset => *self = Self::default(),
         }
     }
     pub(super) fn view(&self, cx: &mut Context<Player>) -> Div {
         use super::Action::DesktopStyle as Set;
         use Edit::*;
+        let values = [
+            ("最大宽度", self.width, 100, "px"),
+            ("字距", self.spacing, 1, "级"),
+            ("副行字号", self.secondary, 5, "%"),
+            ("描边宽度", self.stroke, 1, "px"),
+            ("阴影模糊", self.shadow, 2, "px"),
+            ("发光", self.glow, 2, "px"),
+            ("歌词不透明度", self.opacity, 5, "%"),
+            ("背景不透明度", self.alpha, 5, "%"),
+            ("字重", self.weight, 100, ""),
+        ];
         column()
             .gap_2()
             .child(
                 row()
-                    .child(button("桌面歌词", false, Action::Panel(true), cx))
+                    .flex_wrap()
+                    .child(button(
+                        format!("字体 · {}", FONTS[self.font % FONTS.len()]),
+                        false,
+                        Set(Font),
+                        cx,
+                    ))
+                    .child(button(
+                        format!(
+                            "背景 · {}",
+                            ["跟随主题", "深色", "浅色"][self.background % 3]
+                        ),
+                        false,
+                        Set(Background),
+                        cx,
+                    )),
+            )
+            .child(
+                row()
+                    .flex_wrap()
+                    .children(values.into_iter().enumerate().map(
+                        |(i, (title, val, step, unit))| {
+                            row()
+                                .w(px(254.))
+                                .child(title)
+                                .child(div().flex_1())
+                                .child(button("−", false, Set(Adjust(i, -step)), cx))
+                                .child(format!("{val}{unit}"))
+                                .child(button("+", false, Set(Adjust(i, step)), cx))
+                        },
+                    )),
+            )
+            .child(
+                row()
                     .child(button("−", false, Set(Size(-2)), cx))
                     .child(format!("{} px", self.size.clamp(16, 96)))
                     .child(button("+", false, Set(Size(2)), cx))
-                    .child(button("粗体", self.bold, Set(Bold), cx))
-                    .child(button("曲目信息", self.track, Set(Track), cx))
+                    .flex_wrap()
+                    .child(settings::labeled("粗体", self.bold, Set(Bold), cx))
+                    .child(settings::labeled("曲目信息", self.track, Set(Track), cx))
                     .child(button("重置样式", false, Set(Reset), cx)),
             )
             .child(
@@ -117,6 +209,26 @@ impl Style {
                 ),
             )
     }
+}
+const FONTS: [&str; 5] = [
+    "MiSans",
+    "Microsoft YaHei",
+    "SimSun",
+    "Segoe UI",
+    "Noto Sans CJK SC",
+];
+// The highlight end is a byte index; transform prefix and suffix separately.
+fn spaced(text: &str, spacing: i16) -> String {
+    let gap = ["", "\u{200a}", "\u{2009}", "\u{2005}", "\u{2002}"][spacing.clamp(0, 4) as usize];
+    if gap.is_empty() {
+        return text.to_owned();
+    }
+    let mut s = String::new();
+    for ch in text.chars() {
+        s.push(ch);
+        s.push_str(gap)
+    }
+    s
 }
 
 // GPUI highlight ranges are UTF-8 byte offsets. Keep punctuation and spaces from
@@ -239,6 +351,9 @@ struct Panel {
     rendered: bool,
 }
 impl Panels {
+    pub(super) fn lyrics_visible(&self) -> bool {
+        self.opening[1] || self.windows[1].is_some()
+    }
     pub(super) fn toggle(&mut self, lyrics: bool, cx: &mut Context<Player>) {
         let i = lyrics as usize;
         if self.opening[i] {
@@ -332,7 +447,16 @@ impl Render for Panel {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.rendered = true;
         let d = &self.display;
-        let (bg, fg, accent) = if d.light {
+        let light = if self.lyrics {
+            match d.style.background % 3 {
+                1 => false,
+                2 => true,
+                _ => d.light,
+            }
+        } else {
+            d.light
+        };
+        let (bg, fg, accent) = if light {
             (0xf8f7fe, 0x242135, 0x6040c5)
         } else {
             (0x201e2b, 0xf7f6fc, 0xc6afff)
@@ -356,7 +480,14 @@ impl Render for Panel {
             .p_3()
             .gap_1()
             .justify_center()
-            .bg(rgb(bg))
+            .bg(rgba(
+                bg << 8
+                    | if self.lyrics {
+                        d.style.alpha.clamp(0, 100) as u32 * 255 / 100
+                    } else {
+                        255
+                    },
+            ))
             .text_color(rgb(fg))
             .text_center()
             .child(
@@ -375,18 +506,22 @@ impl Render for Panel {
                             })
                             .on_mouse_down(MouseButton::Left, |_, win, _| win.start_window_move()),
                     )
-                    .child(
-                        div()
-                            .px_2()
-                            .cursor_pointer()
-                            .child("×")
-                            .on_mouse_down(MouseButton::Left, |_, win, _| win.remove_window()),
-                    ),
+                    .child(div().px_2().cursor_pointer().child("×").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|panel, _, win, cx| {
+                            let _ = panel.player.update(cx, |p, cx| {
+                                p.shell.as_mut().unwrap().panels.windows[panel.lyrics as usize] =
+                                    None;
+                                cx.notify();
+                            });
+                            win.remove_window()
+                        }),
+                    )),
             );
         if self.lyrics && !d.text.is_empty() {
             let style = &d.style;
             let theme = THEMES[style.theme % THEMES.len()];
-            let ink = if d.light { theme.2 } else { theme.1 };
+            let ink = if light { theme.2 } else { theme.1 };
             let layout = style.layout % 3;
             let mut before = Vec::new();
             let mut after = Vec::new();
@@ -405,7 +540,11 @@ impl Render for Panel {
                     _ => {}
                 },
             }
-            let scale = if layout == 1 { 1. } else { 0.55 };
+            let scale = if layout == 1 {
+                1.
+            } else {
+                style.secondary.clamp(30, 100) as f32 / 100.
+            };
             let lines = before
                 .iter()
                 .chain(&after)
@@ -415,6 +554,7 @@ impl Render for Panel {
             let font = (style.size.clamp(16, 96) as f32)
                 .min(available / (1.25 * (1. + scale * lines as f32)))
                 .max(13.);
+            let opacity = style.opacity.clamp(10, 100) as f32 / 100.;
             let aligned = |v: Div| match style.align % 3 {
                 0 => v.text_left(),
                 2 => v.text_right(),
@@ -425,32 +565,83 @@ impl Render for Panel {
                     div()
                         .w_full()
                         .truncate()
-                        .opacity(0.74)
+                        .opacity(0.74 * opacity)
                         .text_size(px(font * scale))
                         .line_height(px(font * scale * 1.25))
-                        .child(text.clone()),
+                        .child(spaced(text, style.spacing)),
                 )
             };
-            let text = StyledText::new(d.text.clone()).with_highlights((d.lit > 0).then_some((
-                0..d.lit,
+            let mut full = spaced(&d.text[..d.lit], style.spacing);
+            let lit = full.len();
+            full.push_str(&spaced(&d.text[d.lit..], style.spacing));
+            let text = StyledText::new(full.clone()).with_highlights((lit > 0).then_some((
+                0..lit,
                 HighlightStyle {
                     color: Some(rgb(ink).into()),
                     ..Default::default()
                 },
             )));
-            view = view
+            let weight = if !style.bold && style.weight == 700 {
+                400
+            } else {
+                style.weight.clamp(100, 900)
+            };
+            let mut line = aligned(
+                div()
+                    .relative()
+                    .w_full()
+                    .text_size(px(font))
+                    .line_height(px(font * 1.25))
+                    .font_weight(FontWeight(weight as f32))
+                    .opacity(opacity),
+            );
+            for (radius, dy, color, alpha) in [
+                (style.shadow, 2., 0x000000, 0.12),
+                (style.glow, 0., ink, 0.1),
+                (style.stroke, 0., if light { 0xffffff } else { 0 }, 1.),
+            ] {
+                if radius <= 0 {
+                    continue;
+                }
+                for j in 0..8 {
+                    let angle = j as f32 * std::f32::consts::FRAC_PI_4;
+                    let r = radius.min(16) as f32
+                        * if alpha < 1. {
+                            0.25 + 0.25 * (j % 3) as f32
+                        } else {
+                            1.
+                        };
+                    line = line.child(
+                        div()
+                            .absolute()
+                            .w_full()
+                            .truncate()
+                            .left(px(r * angle.cos()))
+                            .top(px(dy + r * angle.sin()))
+                            .text_color(rgb(color))
+                            .opacity(alpha)
+                            .child(full.clone()),
+                    );
+                }
+            }
+            let block = column()
+                .w_full()
+                .max_w(px(style.width.clamp(300, 3000) as f32))
+                .font_family(FONTS[style.font % FONTS.len()])
                 .children(before.into_iter().filter(|t| !t.is_empty()).map(secondary))
-                .child(aligned(
-                    div()
-                        .w_full()
-                        .truncate()
-                        .text_color(rgb(if d.light { 0x898597 } else { 0xaba6ba }))
-                        .text_size(px(font))
-                        .line_height(px(font * 1.25))
-                        .when(style.bold, |v| v.font_weight(FontWeight::BOLD))
-                        .child(text),
-                ))
+                .child(
+                    line.child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_color(rgb(if light { 0x898597 } else { 0xaba6ba }))
+                            .text_size(px(font))
+                            .line_height(px(font * 1.25))
+                            .child(text),
+                    ),
+                )
                 .children(after.into_iter().filter(|t| !t.is_empty()).map(secondary));
+            view = view.child(row().w_full().justify_center().child(block));
         } else if !d.text.is_empty() {
             view = view.child(
                 div()

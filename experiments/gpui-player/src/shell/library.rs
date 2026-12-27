@@ -331,8 +331,7 @@ impl Shell {
         a.engine.set_speed(self.state.speed as f32 / 100.);
         self.state.sound.apply(a);
         self.apply_karaoke(a);
-        a.engine
-            .set_equalizer(self.state.bands != [0; 5], &self.state.bands);
+        self.apply_dsp(a);
     }
     fn insert(&mut self, n: usize) {
         if let Some(urls) = self.adding.take() {
@@ -385,6 +384,9 @@ impl Shell {
                     );
                 }
                 Kind::Lyrics => "歌词关键词",
+                Kind::DownloadName => {
+                    "文件名 · %artist% %title% %album% %source% %id% %audioId% %subAudioId% %hash%"
+                }
                 Kind::Create => "新歌单名称",
                 Kind::Rename => "更改名称",
                 Kind::OnlineList(None) => "新建网易云歌单",
@@ -570,15 +572,16 @@ impl Player {
         width: f32,
         center: f32,
         base: f32,
+        spacing: f32,
         cx: &mut Context<Self>,
     ) {
-        let dx = x - center;
+        let dx = (x - center) / crate::controls::spread(width);
         let dy = y - base;
         let action = if (y - 87.).abs() < 24. && (x - width + 47.).abs() < 24. {
             More
-        } else if (dy - 198.).abs() < 24. && (dx.abs() - 123.).abs() < 24. {
+        } else if (dy - 198. * spacing).abs() < 24. && (dx.abs() - 123.).abs() < 24. {
             if dx < 0. { Shuffle } else { Repeat }
-        } else if (dy - 261.).abs() < 24.
+        } else if (dy - 261. * spacing).abs() < 24.
             && dx.abs() < 144.
             && self.shell.as_ref().unwrap().state.player_ui.dock
         {
@@ -613,6 +616,7 @@ impl Player {
                     Kind::Cloud => s.cloud.query.clone(),
                     Kind::OnlineList(Some(id)) => s.cloud.list_name(id),
                     Kind::Explore => s.explore.query.clone(),
+                    Kind::DownloadName => s.state.prefs.template.clone(),
                     Kind::Lyrics => self
                         .audio
                         .as_ref()
@@ -702,6 +706,15 @@ impl Player {
                         s.import.user = name;
                         return self.act(Edit(Kind::RemoteSecret(false)), cx);
                     }
+                    Some(Kind::DownloadName) => {
+                        s.state.prefs.template = if name.is_empty() {
+                            "%artist% - %title%".into()
+                        } else {
+                            name.chars().take(200).collect()
+                        };
+                        s.field = Default::default();
+                        s.save();
+                    }
                     Some(Kind::Lyrics) => {
                         if name.is_empty() {
                             return;
@@ -778,7 +791,19 @@ impl Player {
                 s.insert(n);
                 s.save();
             }
-            Add(_) => {
+            Add(index) => {
+                if let Some(id) = url.as_deref().and_then(|u| s.state.heart_id(u)) {
+                    s.cloud.notice.clear();
+                    if index.is_none() && s.expanded {
+                        if !s.sheet.open {
+                            s.sheet.toggle()
+                        }
+                        s.sheet.navigate(sheet::View::Collect(id, s.cloud.epoch));
+                    } else {
+                        s.cloud.picker = Some(id);
+                    }
+                    return;
+                }
                 s.reset_lists();
                 s.selected = None;
                 s.expanded = false;
@@ -788,10 +813,7 @@ impl Player {
             }
             CurrentLike => {
                 if let Some(url) = url {
-                    if !s.state.favorites.remove(&url) {
-                        s.state.favorites.insert(url);
-                    }
-                    s.save();
+                    s.toggle_heart(url);
                 }
             }
             Remove(i) | Up(i) if s.page == Page::Queue => {

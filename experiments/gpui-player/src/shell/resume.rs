@@ -11,8 +11,11 @@ struct Snapshot {
     shuffle: bool,
     #[serde(default)]
     order: Vec<usize>,
+    #[serde(default)]
+    bookmarks: std::collections::BTreeMap<String, u64>,
 }
 pub(super) struct Session {
+    bookmarks: std::collections::BTreeMap<String, u64>,
     path: Option<PathBuf>,
     pending: Option<Snapshot>,
     last: Option<(bool, u64, RepeatMode, bool)>,
@@ -30,6 +33,10 @@ impl Session {
             .and_then(|b| serde_json::from_slice::<Snapshot>(&b).ok())
             .filter(|v| v.index < v.tracks.len());
         Self {
+            bookmarks: pending
+                .as_ref()
+                .map(|v| v.bookmarks.clone())
+                .unwrap_or_default(),
             path,
             pending,
             last: None,
@@ -53,6 +60,7 @@ impl Session {
         self.pending = None;
     }
     pub(super) fn clear(&mut self) {
+        self.bookmarks.clear();
         self.changed();
         if let Some(p) = &self.path {
             let _ = std::fs::remove_file(p);
@@ -65,12 +73,19 @@ impl Player {
             return;
         };
         let mut q = PlayQueue::new();
-        q.repeat_mode = v.repeat;
-        q.shuffle = v.shuffle;
+        let prefs = &self.shell.as_ref().unwrap().state.prefs;
+        if !prefs.forget_mode {
+            q.repeat_mode = v.repeat;
+            q.shuffle = v.shuffle;
+        }
         q.set_tracks(v.tracks.clone(), v.index);
-        q.restore_shuffle_sequence(&v.order);
+        if !prefs.forget_mode {
+            q.restore_shuffle_sequence(&v.order);
+        }
         let duration = v.tracks[v.index].duration_ms;
-        let ms = if duration > 0 && v.position.saturating_add(750) >= duration {
+        let ms = if prefs.forget_position
+            || duration > 0 && v.position.saturating_add(750) >= duration
+        {
             0
         } else {
             v.position
@@ -87,7 +102,6 @@ impl Player {
         if force {
             s.flush_meter(false, false)
         }
-        let Some(path) = &s.resume.path else { return };
         let Some(index) = a.queue.current_index else {
             return;
         };
@@ -109,13 +123,28 @@ impl Player {
             return;
         }
         s.resume.last = Some(stamp);
+        s.resume.remember(a, s.state.prefs.long_form);
+        let Some(path) = &s.resume.path else { return };
         let snapshot = Snapshot {
+            bookmarks: s.resume.bookmarks.clone(),
             tracks: a.queue.tracks.clone(),
             index,
-            position,
-            repeat: stamp.2,
-            shuffle: stamp.3,
-            order: a.queue.shuffle_sequence().to_vec(),
+            position: if s.state.prefs.forget_position {
+                0
+            } else {
+                position
+            },
+            repeat: if s.state.prefs.forget_mode {
+                RepeatMode::Off
+            } else {
+                stamp.2
+            },
+            shuffle: !s.state.prefs.forget_mode && stamp.3,
+            order: if s.state.prefs.forget_mode {
+                vec![]
+            } else {
+                a.queue.shuffle_sequence().to_vec()
+            },
         };
         let result = (|| -> std::io::Result<()> {
             let dir = path.parent().unwrap();
@@ -127,6 +156,42 @@ impl Player {
         })();
         if result.is_err() {
             s.status = "无法保存播放队列".into();
+        }
+    }
+}
+impl Session {
+    fn key(t: &TrackInfo) -> String {
+        format!(
+            "{:?}:{}",
+            t.source,
+            if t.source == neri_model::TrackSource::Local {
+                &t.url
+            } else {
+                &t.id
+            }
+        )
+    }
+    pub(super) fn bookmark(&self, t: &TrackInfo) -> u64 {
+        self.bookmarks
+            .get(&Self::key(t))
+            .copied()
+            .filter(|ms| ms.saturating_add(5000) < t.duration_ms)
+            .unwrap_or(0)
+    }
+    pub(super) fn remember(&mut self, a: &Audio, enabled: bool) {
+        if !enabled {
+            self.bookmarks.clear();
+            return;
+        }
+        let Some(t) = a.queue.current().filter(|t| t.duration_ms >= 600000) else {
+            return;
+        };
+        let ms = a.engine.position_ms();
+        let key = Self::key(t);
+        if ms < 1000 || ms.saturating_add(5000) >= t.duration_ms {
+            self.bookmarks.remove(&key);
+        } else {
+            self.bookmarks.insert(key, ms);
         }
     }
 }

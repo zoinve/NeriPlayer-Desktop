@@ -1,5 +1,11 @@
 fn main() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    println!("cargo:rustc-env=NERI_BUILD_TIME={stamp}");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src");
     #[cfg(windows)]
     if std::env::var("TARGET").unwrap().ends_with("windows-msvc") {
         use std::{path::PathBuf, process::Command};

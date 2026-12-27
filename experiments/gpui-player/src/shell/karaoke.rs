@@ -89,7 +89,7 @@ impl Shell {
     pub(super) fn vocal_view(&self, audio: Option<&Audio>, cx: &mut Context<Player>) -> Div {
         let cfg = &self.state.karaoke;
         let mut hint = if !cfg.enabled {
-            "已关闭"
+            ""
         } else if self.models.installed.is_empty() {
             "需导入模型"
         } else {
@@ -129,7 +129,12 @@ impl Shell {
             .gap_2()
             .child(
                 row()
-                    .child(button("卡拉 OK", cfg.enabled, Vocal(Op::Toggle), cx))
+                    .child(settings::labeled(
+                        "卡拉 OK",
+                        cfg.enabled,
+                        Vocal(Op::Toggle),
+                        cx,
+                    ))
                     .child(hint),
             )
             .child(

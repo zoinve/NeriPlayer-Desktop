@@ -76,6 +76,8 @@ pub(super) fn capture(
 
 pub(super) struct Hyper {
     atlas: Texture,
+    cover: Texture,
+    uploaded: std::cell::RefCell<Option<(std::sync::Arc<Vec<u8>>, f32)>>,
     field: TextureView,
     uniforms: Buffer,
     generate: RenderPipeline,
@@ -173,13 +175,38 @@ impl Hyper {
             mapped_at_creation: false,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
         });
+        let cover = device.create_texture(&TextureDescriptor {
+            label: Some("NeriPlayer cover background"),
+            size: Extent3d {
+                width: 192,
+                height: 192,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
         let params = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &generate.get_bind_group_layout(0),
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: uniforms.as_entire_binding(),
-            }],
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: uniforms.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 5,
+                    resource: BindingResource::TextureView(&cover.create_view(&Default::default())),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+            ],
         });
         let sampled = device.create_bind_group(&BindGroupDescriptor {
             label: None,
@@ -250,6 +277,8 @@ impl Hyper {
         });
         Self {
             atlas,
+            cover,
+            uploaded: Default::default(),
             lyrics,
             sprites,
             rows,
@@ -292,8 +321,32 @@ impl Hyper {
         }
         let bits = crate::NERI_CLOCK.load(std::sync::atomic::Ordering::Relaxed);
         let colors = *crate::NERI_COLORS.lock().unwrap();
+        let cover = crate::NERI_COVER.lock().unwrap().clone();
+        if let Some((bytes, aspect)) = &cover {
+            let mut uploaded = self.uploaded.borrow_mut();
+            if let Some((prev, a)) = uploaded.as_ref()
+                && std::sync::Arc::ptr_eq(prev, bytes)
+                && a == aspect
+            {
+                return;
+            }
+            queue.write_texture(
+                self.cover.as_image_copy(),
+                bytes,
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(192 * 4),
+                    rows_per_image: None,
+                },
+                self.cover.size(),
+            );
+            *uploaded = cover.clone();
+            self.last.set(None);
+        } else {
+            self.uploaded.borrow_mut().take();
+        }
         let key = Some((bits, colors));
-        if self.last.replace(key) == key {
+        if cover.is_none() && self.last.replace(key) == key {
             return;
         }
         let t = f32::from_bits(bits);
@@ -303,6 +356,9 @@ impl Hyper {
         if let Some(colors) = colors {
             data[0][3] = 1.;
             data[1..].copy_from_slice(&colors);
+        }
+        if let Some((_, aspect)) = cover {
+            data[0] = [aspect, 0., 0., 2.]
         }
         queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&data));
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {

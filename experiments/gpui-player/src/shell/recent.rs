@@ -365,7 +365,7 @@ impl Shell {
                                                 )
                                                 .child(icon_button(
                                                     7,
-                                                    s.state.favorites.contains(&track.url),
+                                                    s.state.liked_url(&track.url),
                                                     Like(i),
                                                     cx,
                                                 ))

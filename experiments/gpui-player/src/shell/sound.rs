@@ -174,8 +174,14 @@ impl Shell {
         let p = &self.state.sound;
         let mut view = column().gap_3().child(
             row()
-                .child(button("音量均衡", p.normalize, Sound(Normalize), cx))
-                .child(button("黑胶音效", p.vinyl, Sound(Vinyl), cx))
+                .flex_wrap()
+                .child(settings::labeled(
+                    "音量均衡",
+                    p.normalize,
+                    Sound(Normalize),
+                    cx,
+                ))
+                .child(settings::labeled("黑胶音效", p.vinyl, Sound(Vinyl), cx))
                 .child(button("重置音效", false, Sound(Reset), cx)),
         );
         for (text, down, up) in [
@@ -322,6 +328,9 @@ impl Player {
                         s.devices.busy = false;
                         if switched && generation == s.generation {
                             s.state.sound.output = selected;
+                            if let Some(a) = &mut p.audio {
+                                s.apply(a);
+                            }
                             s.save();
                             s.devices.refresh(cx);
                             s.status = "音频输出已更新".into();

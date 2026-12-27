@@ -73,9 +73,16 @@ impl diagnostics::Options {
         true
     }
     pub(super) fn install_route(&self) {
+        self.apply_route(true)
+    }
+    pub(super) fn apply_route(&self, proxies: bool) {
         let route = NetworkRoute {
-            bypass_proxy: self.direct,
-            proxy: ProxyEndpoint::parse(&self.proxy),
+            bypass_proxy: proxies && self.direct,
+            proxy: if proxies {
+                ProxyEndpoint::parse(&self.proxy)
+            } else {
+                None
+            },
             doh: parse_doh_endpoint(&self.doh),
         };
         let mut direct = DIRECT.write().unwrap();
@@ -86,14 +93,14 @@ impl diagnostics::Options {
 }
 impl Shell {
     pub(super) fn change_endpoint(&mut self, proxy: bool, value: &str) -> bool {
-        if !self.state.system.endpoint(proxy, value) {
+        if (proxy && !self.smoke) || !self.state.system.endpoint(proxy, value) {
             return false;
         }
         self.route_changed();
         true
     }
     pub(super) fn route_changed(&mut self) {
-        self.state.system.install_route();
+        self.state.system.apply_route(self.smoke);
         self.diagnostics.reset_network();
         self.status = if self.cloud.reroute().is_ok() {
             "网络设置已更新"
@@ -106,7 +113,6 @@ impl Shell {
     pub(super) fn route_view(&self, cx: &mut Context<Player>) -> Div {
         let p = &self.state.system;
         let set = |proxy, value| System(diagnostics::Op::Endpoint(proxy, value));
-        let proxy = !p.proxy.is_empty();
         let dns = if p.doh.is_empty() {
             "系统 DNS".to_owned()
         } else {
@@ -116,28 +122,25 @@ impl Shell {
         };
         column()
             .gap_3()
-            .child(
-                self.system_card(
-                    54,
-                    "自定义代理",
-                    if proxy {
-                        p.proxy.clone()
-                    } else {
-                        "未启用 · HTTP / SOCKS5".into()
-                    },
-                    row()
-                        .child(button("配置", false, Edit(input::Kind::Route(true)), cx))
-                        .when(proxy, |r| r.child(button("关闭", false, set(true, ""), cx))),
-                ),
+            .children(
+                [
+                    ("自定义代理", "HTTP / SOCKS5"),
+                    ("绕过系统代理", "直接连接"),
+                    ("GitHub 代理", "代理地址"),
+                ]
+                .map(|(title, note)| {
+                    self.system_card(
+                        54,
+                        title,
+                        note.into(),
+                        row()
+                            .gap_2()
+                            .child("暂不可用")
+                            .child(settings::Switch(title.into(), false)),
+                    )
+                    .opacity(0.62)
+                }),
             )
-            .when(proxy, |d| {
-                d.child(
-                    div()
-                        .text_sm()
-                        .opacity(0.72)
-                        .child("自定义代理优先于系统设置，目标域名由代理解析。"),
-                )
-            })
             .child(self.system_card(
                 54,
                 "DNS over HTTPS",

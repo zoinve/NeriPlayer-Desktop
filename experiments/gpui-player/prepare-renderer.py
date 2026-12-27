@@ -21,6 +21,7 @@ pub static NERI_CLOCK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 pub static DISC: std::sync::Mutex<Option<[f32;4]>> = std::sync::Mutex::new(None);
 pub static NERI_AUDIO: std::sync::Mutex<(f32,f32)> = std::sync::Mutex::new((0.,0.));
 pub static NERI_COLORS: std::sync::Mutex<Option<[[f32;4];5]>> = std::sync::Mutex::new(None);
+pub static NERI_COVER: std::sync::Mutex<Option<(std::sync::Arc<Vec<u8>>,f32)>> = std::sync::Mutex::new(None);
 pub static NERI_ATLAS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
 pub static NERI_TILES: std::sync::Mutex<Vec<(usize, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
 pub static CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

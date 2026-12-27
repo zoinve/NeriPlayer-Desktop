@@ -12,11 +12,12 @@ pub(super) struct Options {
     pub economy: bool,
     pub logging: bool,
     pub developer: bool,
+    pub auto_update: bool,
     pub room: Option<[String; 2]>,
 }
 impl State {
     pub(crate) fn animate_background(&self) -> bool {
-        self.dynamic && !self.system.economy
+        self.dynamic && !self.system.economy && !self.prefs.lightweight
     }
 }
 const HOSTS: [(&str, &str); 3] = [
@@ -33,6 +34,8 @@ pub(super) enum Op {
     Tap,
     Hide,
     CopyBuild,
+    AutoUpdate,
+    CheckUpdate,
     Section(usize),
     Test(usize),
     CopyLogs,
@@ -42,11 +45,24 @@ pub(super) enum Op {
     OpenDir,
 }
 fn build() -> String {
-    format!(
-        "GPUI 0.3 · v{} · {} / {}",
+    use sha2::{Digest, Sha256};
+    let stamp = env!("NERI_BUILD_TIME");
+    let time = chrono::DateTime::from_timestamp(stamp.parse().unwrap(), 0)
+        .unwrap()
+        .with_timezone(&chrono::Local);
+    let hash = Sha256::digest(format!(
+        "{stamp}-{}-{}-{}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH
+    ));
+    let id = uuid::Builder::from_custom_bytes(hash[..16].try_into().unwrap()).into_uuid();
+    format!(
+        "GPUI 0.3 · v{} · {} / {} · {}\nUUID: {id}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        time.format("%Y-%m-%d %H:%M:%S")
     )
 }
 fn report(dir: &std::path::Path, location: &str) {
@@ -70,6 +86,9 @@ struct Probe {
 }
 #[derive(Default)]
 pub(super) struct Monitor {
+    update: Option<String>,
+    checking: bool,
+    pub(super) level: usize,
     dir: Option<PathBuf>,
     logging: bool,
     logs: VecDeque<String>,
@@ -85,11 +104,44 @@ pub(super) struct Monitor {
     sample: Option<Instant>,
 }
 impl Monitor {
+    pub(super) fn updates(&mut self, cx: &mut Context<Player>) {
+        if self.checking {
+            return;
+        }
+        self.checking = true;
+        cx.spawn(async move|this,cx|{
+            let result=cx.background_executor().spawn(async move{
+                let rt=cloud::runtime().ok()?;
+                rt.block_on(async{
+                    let client=routing::http().user_agent("NeriPlayer-Native").timeout(Duration::from_secs(10)).build().ok()?;
+                    let releases=client.get("https://api.github.com/repos/zoinve/NeriPlayer-Desktop/releases?per_page=30").send().await.ok()?.error_for_status().ok()?.json::<Vec<serde_json::Value>>().await.ok()?;
+                    let version=|s:&str|->Option<[u32;3]>{s.trim_start_matches('v').split('.').map(str::parse).collect::<Result<Vec<_>,_>>().ok()?.try_into().ok()};
+                    let latest=releases.iter().filter(|r|r["draft"]!=true&&r["prerelease"]!=true)
+                        .filter_map(|r|r["assets"].as_array()).flatten().filter_map(|a|{
+                            let name=a["name"].as_str()?;
+                            let v=name.strip_prefix("NeriPlayer-Native-")?.strip_suffix(".zip")?.split_once("-win-x64-")?.0;
+                            version(v)
+                        }).max();
+                    Some(match latest{
+                        None=>"尚未发现原生版发布包".to_string(),
+                        Some([a,b,c]) if [a,b,c]>version(env!("CARGO_PKG_VERSION"))?=>format!("发现原生版 v{a}.{b}.{c}，点击查看发布页"),
+                        _=>"已是最新发布版本".into(),
+                    })
+                })
+            }).await;
+            let _=this.update(cx,|p,cx|{
+                let m=&mut p.shell.as_mut().unwrap().diagnostics;
+                m.checking=false;
+                m.update=Some(result.unwrap_or_else(||"检查失败，请稍后重试".into()));
+                cx.notify()
+            });
+        }).detach()
+    }
     pub(super) fn reset_network(&mut self) {
         self.results = Default::default();
     }
     pub fn new(opts: &Options, smoke: bool) -> Self {
-        opts.install_route();
+        opts.apply_route(smoke);
         let dir = if smoke {
             std::env::var_os("NERI_DRAG_TEST").map(PathBuf::from)
         } else {
@@ -116,8 +168,12 @@ impl Monitor {
         m
     }
     pub fn record(&mut self, event: String) {
+        self.record_at(1, event)
+    }
+    fn record_at(&mut self, severity: usize, event: String) {
         let line = format!("{}  {event}", chrono::Local::now().format("%H:%M:%S"));
         if self.logging
+            && severity >= self.level
             && let Some(dir) = &self.dir
         {
             let write = || -> std::io::Result<()> {
@@ -218,7 +274,7 @@ impl Monitor {
                     return;
                 }
                 let m = &mut p.shell.as_mut().unwrap().diagnostics;
-                m.record(format!("{} · {result}", HOSTS[i].0));
+                m.record_at(if ok { 0 } else { 2 }, format!("{} · {result}", HOSTS[i].0));
                 m.results[i] = Probe {
                     ok,
                     result,
@@ -236,6 +292,8 @@ impl Player {
         let m = &mut s.diagnostics;
         let prefs = &mut s.state.system;
         match op {
+            Op::AutoUpdate => prefs.auto_update = !prefs.auto_update,
+            Op::CheckUpdate => return m.updates(cx),
             Op::Tap => {
                 if prefs.developer {
                     return self.act(Go(Page::Debug), cx);
@@ -258,7 +316,7 @@ impl Player {
                 return self.act(Preferences(Tab::About), cx);
             }
             Op::Direct => {
-                if !prefs.proxy.is_empty() {
+                if !s.smoke || !prefs.proxy.is_empty() {
                     return;
                 }
                 prefs.direct = !prefs.direct;
@@ -305,6 +363,9 @@ impl Player {
             }
             Op::ClearCache => {
                 s.home.browse.clear_cache();
+                if !s.smoke {
+                    crate::artwork::disk::trim(0)
+                }
                 m.record("释放首页封面缓存".into());
                 return;
             }
@@ -344,8 +405,13 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(div().truncate().child(title.to_owned()))
-                    .child(div().text_size(px(13.)).opacity(0.68).child(desc)),
+                    .child(div().truncate().child(preferences::tr(title.to_owned())))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .opacity(0.68)
+                            .child(preferences::tr(desc)),
+                    ),
             )
             .child(controls.flex_none())
     }
@@ -473,6 +539,40 @@ impl Shell {
                         .on_mouse_move(|_, _, _| println!("DRAG_HOVER"));
                 }
                 root.child(title)
+                    .child(
+                        self.system_card(
+                            30,
+                            "软件更新",
+                            if m.checking {
+                                "正在检查…".into()
+                            } else {
+                                m.update
+                                    .clone()
+                                    .unwrap_or_else(|| "Windows x64 · 原生版发布渠道".into())
+                            },
+                            row()
+                                .child(button("检查更新", false, System(Op::CheckUpdate), cx))
+                                .child(div().cursor_pointer().child("发布页").on_mouse_down(
+                                    MouseButton::Left,
+                                    |_, _, cx| {
+                                        cx.open_url(
+                                            "https://github.com/zoinve/NeriPlayer-Desktop/releases",
+                                        )
+                                    },
+                                )),
+                        ),
+                    )
+                    .child(self.system_card(
+                        11,
+                        "自动检查更新",
+                        "启动时检查原生版发布信息".into(),
+                        settings::toggle(
+                            "自动检查更新",
+                            self.state.system.auto_update,
+                            System(Op::AutoUpdate),
+                            cx,
+                        ),
+                    ))
                     .child(self.system_card(
                         47,
                         "构建版本",

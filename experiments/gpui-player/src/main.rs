@@ -42,6 +42,7 @@ const LINES: [&str; 12] = [
 ];
 const MODES: [&str; 4] = ["static", "motion", "blur", "both"];
 struct Player {
+    profile_player: bool,
     shell: Option<shell::Shell>,
     audio: Option<audio::Audio>,
     check: bool,
@@ -57,6 +58,9 @@ struct Player {
 impl Render for Player {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.start.elapsed().as_secs_f32();
+        if self.profile_player && self.shell.is_some() && self.audio.is_none() {
+            self.profile_start(cx);
+        }
         let mut slide = 1.;
         let mut underlay = None;
         let mut flight = None;
@@ -105,12 +109,61 @@ impl Render for Player {
             }
         }
         if let Some(audio) = &mut self.audio {
-            *gpui_renderer_wgpu::NERI_COLORS.lock().unwrap() =
-                audio.cover.as_ref().map(|c| c.colors);
-            let pos = audio.tick();
-            win.request_animation_frame();
             let size = win.viewport_size();
             let (w, h) = (f32::from(size.width), f32::from(size.height));
+            *gpui_renderer_wgpu::NERI_COLORS.lock().unwrap() =
+                audio.cover.as_ref().map(|c| c.colors);
+            let background = self.shell.as_ref().and_then(|s| {
+                let p = &s.state.prefs;
+                if !p.cover_blur {
+                    return None;
+                }
+                audio
+                    .cover
+                    .as_mut()?
+                    .background(p.cover_radius, p.cover_dim)
+                    .map(|pixels| (pixels, w / h.max(1.)))
+            });
+            *gpui_renderer_wgpu::NERI_COVER.lock().unwrap() = background;
+            let pos = audio.tick();
+            if self.profile_player && t >= 6. && self.phase == 0 {
+                if self.gaps.is_empty() {
+                    println!(
+                        "PROFILE start {w}x{h} scale={} cover={} lyrics={} pcm={pos:.3}",
+                        win.scale_factor(),
+                        audio.cover.is_some(),
+                        audio.lyrics.lines.len()
+                    );
+                } else {
+                    self.gaps.push((t - self.last) * 1000.);
+                }
+                if t >= 28. && self.gaps.len() > 1 {
+                    self.gaps.sort_by(f32::total_cmp);
+                    let gaps = &self.gaps[1..];
+                    println!(
+                        "PROFILE pause callbacks={:.2} p95_ms={:.2} pcm={pos:.3}",
+                        1000. * gaps.len() as f32 / gaps.iter().sum::<f32>(),
+                        gaps[gaps.len() * 95 / 100]
+                    );
+                    audio.toggle();
+                    self.phase = 1;
+                }
+                if self.gaps.is_empty() {
+                    self.gaps.push(0.)
+                }
+                self.last = t;
+            }
+            // Sheet/cover transitions drive their own frames. Don't continuously
+            // repaint a paused player; reduced-refresh playback uses the shell timer.
+            if self
+                .shell
+                .as_ref()
+                .is_none_or(|s| s.needs_player_frame(audio.engine.is_playing))
+                || audio.lyrics.browsing()
+                || audio.ended
+            {
+                win.request_animation_frame();
+            }
             gpui_renderer_wgpu::NERI_CLOCK.store(
                 (if self
                     .shell
@@ -125,9 +178,19 @@ impl Render for Player {
                 std::sync::atomic::Ordering::Relaxed,
             );
             let offset = self.shell.as_ref().map_or(0, |s| {
-                audio
-                    .lyrics
-                    .configure(s.state.translation, s.state.roman, s.state.words);
+                if s.state.prefs.static_audio || s.state.prefs.lightweight {
+                    *gpui_renderer_wgpu::NERI_AUDIO.lock().unwrap() = (0., 0.);
+                }
+                audio.lyrics.configure(
+                    s.state.translation,
+                    s.state.roman,
+                    s.state.words,
+                    s.state.prefs.translation,
+                    s.state.prefs.lyric_face,
+                );
+                audio.lyrics.advanced = s.state.prefs.advanced;
+                audio.lyrics.threshold = s.state.prefs.threshold;
+                audio.lyrics.blur_strength = s.state.prefs.blur as f32 / 100.;
                 audio.lyrics.size = s.state.lyric_size.clamp(24, 56) as f32;
                 audio.lyrics.centered = s.state.lyric_center;
                 audio.lyrics.spacing =
@@ -247,13 +310,14 @@ impl Render for Player {
                 .as_ref()
                 .and_then(|s| s.more_sheet(audio, w, h, cx));
             let (center, base) = controls::geometry(w, h);
-            let slider = controls::slider_width(w);
+            let slider = controls::cover_size(w, h);
+            let spacing = controls::row_spacing(w, h);
+            let radius = 26. * controls::glyph_scale(w) + 2.;
             let page = self
                 .controls
                 .view(
                     w,
                     h,
-                    pos,
                     pos,
                     Some(audio),
                     self.shell
@@ -261,6 +325,7 @@ impl Render for Player {
                         .map(|s| s.state.player_ui)
                         .unwrap_or_default(),
                     flying,
+                    self.shell.as_ref(),
                 )
                 .when(audio.lyrics.browsing(), |d| {
                     d.child(
@@ -302,11 +367,18 @@ impl Render for Player {
                             {
                                 audio.lyrics.follow();
                                 audio.seek(ms.saturating_add_signed(-i64::from(offset)));
+                                cx.notify();
                             }
-                        } else if (x - center).abs() < 28. && (y - base - 198.).abs() < 28. {
-                            audio.toggle();
-                        } else if (y - base - 198.).abs() < 24.
-                            && ((x - center).abs() - 65.).abs() < 24.
+                        } else if (x - center).abs() < radius
+                            && (y - base - 198. * spacing).abs() < radius
+                        {
+                            if this.shell.is_some() {
+                                this.toggle_client(cx)
+                            } else {
+                                audio.toggle();
+                            }
+                        } else if (y - base - 198. * spacing).abs() < 24.
+                            && ((x - center).abs() - 65. * controls::spread(w)).abs() < 24.
                         {
                             if this.shell.is_some() {
                                 this.step_queue(x > center, cx);
@@ -314,7 +386,7 @@ impl Render for Player {
                             } else {
                                 audio.advance(x > center);
                             }
-                        } else if (y - base - 90.).abs() < 14.
+                        } else if (y - base - 90. * spacing).abs() < 14.
                             && (x - center).abs() <= slider / 2.
                             && duration > 0
                         {
@@ -322,6 +394,7 @@ impl Render for Player {
                                 (((x - center) / slider + 0.5).clamp(0., 1.) * duration as f32)
                                     as u64,
                             );
+                            cx.notify();
                         } else if (x - 47.).abs() < 24. && (y - 87.).abs() < 24. {
                             if let Some(shell) = &mut this.shell {
                                 shell.expanded = false;
@@ -330,7 +403,7 @@ impl Render for Player {
                                 cx.quit();
                             }
                         } else if this.shell.is_some() {
-                            this.expanded_controls(x, y, w, center, base, cx);
+                            this.expanded_controls(x, y, w, center, base, spacing, cx);
                         }
                     }),
                 )
@@ -503,11 +576,18 @@ impl Render for Player {
             .view(
                 w,
                 h,
-                t,
-                if self.reference { 0. } else { t },
+                if self.reference {
+                    std::env::var("NERI_REFERENCE_SECONDS")
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0.)
+                } else {
+                    t
+                },
                 None,
                 Default::default(),
                 false,
+                None,
             )
             .into_any_element()
     }
@@ -533,6 +613,7 @@ fn main() {
     }
     #[cfg(all(windows, debug_assertions))]
     let _live_dir = match mode.as_deref() {
+        Some("--check-netease-hearts") => return shell::live::check_hearts(),
         Some("--check-netease-live") => Some(shell::live::prepare(
             Some(args.next().expect("local WAV fixture").into()),
             None,
@@ -549,8 +630,13 @@ fn main() {
     } else {
         mode
     };
-    let client = matches!(mode.as_deref(), None | Some("--library" | "--check-client"));
+    let client = matches!(
+        mode.as_deref(),
+        None | Some("--library" | "--check-client" | "--autostart")
+    );
     let smoke = mode.as_deref() == Some("--check-client");
+    let profile_player = matches!(mode.as_deref(), Some("--play" | "--library"))
+        && std::env::var_os("NERI_PROFILE_PLAYER").is_some();
     let paths = if client {
         args.by_ref().map(std::path::PathBuf::from).collect()
     } else {
@@ -575,7 +661,7 @@ fn main() {
         None
         | Some(
             "--reference" | "--stream" | "--check-stream" | "--benchmark" | "--library"
-            | "--check-client",
+            | "--check-client" | "--autostart",
         ) => None,
         _ => panic!(
             "usage: probe [--reference | --play FILE... | --netease-lyrics ID FILE | --check FILE | --stream URL | --check-stream URL]"
@@ -625,7 +711,7 @@ fn main() {
                 window_bounds: Some(
                     if client && smoke && std::env::var_os("NERI_LAN_ROLE").is_some() {
                         WindowBounds::Windowed(Bounds::centered(None, size(px(860.), px(620.)), cx))
-                    } else if client && !smoke {
+                    } else if client && !smoke && !profile_player {
                         WindowBounds::Windowed(Bounds::centered(
                             None,
                             size(px(1150.), px(750.)),
@@ -652,6 +738,7 @@ fn main() {
                         .detach();
                     }
                     Player {
+                        profile_player,
                         shell: client.then(|| shell::Shell::new(paths, smoke, win, cx)),
                         audio: online
                             .or_else(|| file.map(|paths| audio::Audio::open(paths, lyric_id))),

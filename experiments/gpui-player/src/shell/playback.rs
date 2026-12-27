@@ -3,6 +3,37 @@ use neri_model::TrackSource;
 use neri_playback::queue::PlayQueue;
 
 impl Shell {
+    fn local_copy(&self, t: &TrackInfo) -> Option<TrackInfo> {
+        if !self.state.prefs.local_fallback || t.source != TrackSource::Netease {
+            return None;
+        }
+        for path in &self.state.downloaded {
+            if let Some(origin) = self.state.download_origins.get(path)
+                && origin.track.source == t.source
+                && origin.track.id == t.id
+                && origin.matches(path)
+            {
+                return Some(TrackInfo {
+                    source: TrackSource::Local,
+                    url: path.to_string_lossy().into_owned(),
+                    ..t.clone()
+                });
+            }
+        }
+        if t.artist.trim().is_empty() || t.title.trim().is_empty() || t.duration_ms == 0 {
+            return None;
+        }
+        self.tracks
+            .iter()
+            .filter(|v| {
+                v.source == TrackSource::Local
+                    && v.duration_ms.abs_diff(t.duration_ms) <= 2000
+                    && v.title.trim().eq_ignore_ascii_case(t.title.trim())
+                    && v.artist.trim().eq_ignore_ascii_case(t.artist.trim())
+            })
+            .min_by_key(|v| v.duration_ms.abs_diff(t.duration_ms))
+            .cloned()
+    }
     pub(super) fn cancel_open(&mut self) {
         self.generation += 1;
         self.matches.reset();
@@ -41,17 +72,74 @@ impl Player {
         if self.shell.as_ref().is_some_and(|s| s.lan.active()) {
             return self.lan_action(lan::Op::Step(forward));
         }
-        let Some(a) = &self.audio else { return };
+        let Some(a) = &mut self.audio else { return };
+        if !forward
+            && self.shell.as_ref().is_some_and(|s| s.state.prefs.restart)
+            && a.engine.position_ms() > 3000
+        {
+            a.seek(0);
+            return;
+        }
         let mut queue = a.queue.clone();
         if (if forward { queue.next() } else { queue.prev() }).is_some() {
             self.open_queue(queue, false, cx);
         }
     }
-    fn install(&mut self, mut a: Audio, queue: PlayQueue, paused: bool) {
+    pub(super) fn fade_playback(&mut self, pause: bool, ms: u32, cx: &mut Context<Self>) {
+        let Some(a) = self.audio.as_mut() else { return };
+        let request = if pause {
+            a.engine.request_pause_with_fade(ms)
+        } else {
+            a.engine.request_resume_with_fade(ms)
+        };
+        let Ok(rx) = request else {
+            a.fade = None;
+            if pause {
+                a.engine.pause()
+            } else {
+                a.engine.resume()
+            }
+            return;
+        };
+        let token = std::sync::Arc::new(());
+        a.fade = Some((token.clone(), pause));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { neri_playback::player::receive_fade_result(rx, ms) })
+                .await;
+            let _ = this.update(cx, |p, cx| {
+                let Some(a) = p.audio.as_mut() else { return };
+                if !a
+                    .fade
+                    .as_ref()
+                    .is_some_and(|(t, _)| std::sync::Arc::ptr_eq(t, &token))
+                {
+                    return;
+                }
+                a.fade = None;
+                let done = if pause {
+                    a.engine.finish_fade_pause(result)
+                } else {
+                    a.engine.finish_fade_resume(result)
+                };
+                if done.is_err() {
+                    p.shell.as_mut().unwrap().status = "播放淡化失败".into()
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn install(&mut self, mut a: Audio, queue: PlayQueue, paused: bool, cx: &mut Context<Self>) {
         let s = self.shell.as_mut().unwrap();
+        if let Some(old) = &self.audio {
+            s.resume.remember(old, s.state.prefs.long_form)
+        }
         s.finish_listen(false);
         s.flush_meter(true, false);
         a.queue = queue;
+        s.insights = Default::default();
         s.resume.changed();
         s.apply(&mut a);
         if let Some(device) = s.state.sound.output.clone() {
@@ -61,20 +149,59 @@ impl Player {
                 });
             }
         }
-        if paused {
+        s.outgoing = None;
+        let [_, _, fade_in, fade_out] = s.state.prefs.durations;
+        if !paused
+            && s.state.prefs.crossfade
+            && !s.state.prefs.exclusive
+            && let Some(old) = &mut self.audio
+            && old.engine.is_playing
+            && let Ok(rx) = old.engine.request_pause_with_fade(fade_out)
+        {
+            let token = std::sync::Arc::new(());
+            old.fade = Some((token.clone(), true));
+            s.outgoing = self.audio.take();
+            cx.spawn(async move |this, cx| {
+                let _ = cx
+                    .background_executor()
+                    .spawn(async move { neri_playback::player::receive_fade_result(rx, fade_out) })
+                    .await;
+                let _ = this.update(cx, |p, _| {
+                    let slot = &mut p.shell.as_mut().unwrap().outgoing;
+                    if slot
+                        .as_ref()
+                        .and_then(|a| a.fade.as_ref())
+                        .is_some_and(|(t, _)| std::sync::Arc::ptr_eq(t, &token))
+                    {
+                        *slot = None
+                    }
+                });
+            })
+            .detach();
+        }
+        let cross = s.outgoing.is_some();
+        if paused || cross {
             a.engine.pause()
         }
         self.audio = Some(a);
         let a = self.audio.as_mut().unwrap();
         a.engine.set_volume(s.state.volume as f32 / 100.);
-        if !paused && !a.engine.is_playing {
+        if !paused && !cross && !a.engine.is_playing {
             a.engine.resume()
         }
         s.status.clear();
+        if cross {
+            self.fade_playback(false, fade_in, cx)
+        }
         self.refresh();
     }
     fn open_queue(&mut self, queue: PlayQueue, paused: bool, cx: &mut Context<Self>) {
-        self.open_at(queue, paused, 0, cx)
+        let s = self.shell.as_ref().unwrap();
+        let ms = queue
+            .current()
+            .filter(|_| s.state.prefs.long_form)
+            .map_or(0, |t| s.resume.bookmark(t));
+        self.open_at(queue, paused, ms, cx)
     }
     pub(super) fn open_at(
         &mut self,
@@ -143,7 +270,7 @@ impl Player {
                         .and_then(|t| t.cover_url.as_deref())
                         .and_then(crate::artwork::address)
                         .is_some();
-                    self.install(a, queue, paused);
+                    self.install(a, queue, paused, cx);
                     if remote_cover {
                         self.load_current_cover(cx)
                     }
@@ -164,6 +291,7 @@ impl Player {
             .map_or("standard", |q| q.1);
         let bili = s.explore.cookies();
         let youtube = s.music.auth.clone();
+        let yt_source = s.state.prefs.yt_source();
         let smoke = s.smoke;
         let mods = s.mods.service.clone();
         s.resolving = true;
@@ -234,7 +362,7 @@ impl Player {
                                 .build()
                                 .map_err(|_| "网络初始化失败")?;
                             let (url, origin) =
-                                rt.block_on(explore::resolve(&track, bili, youtube, level))?;
+                                rt.block_on(explore::resolve(&track, bili, youtube, level,yt_source))?;
                             referer = origin;
                             url
                         };
@@ -273,7 +401,17 @@ impl Player {
                 }
                 s.resolving = false;
                 match result {
-                    Err(e) => s.status = e,
+                    Err(e) => {
+                        if switch.is_none() && matches!(e.as_str(),"该歌曲仅提供试听"|"当前账号无法播放这首歌")
+                            && let Some(local)=queue.current().and_then(|t|s.local_copy(t))
+                            && let Ok(mut a)=Audio::local(vec![local],0,None,0.){
+                            if position>0{a.seek(position)}
+                            p.install(a,queue,paused,cx);
+                            p.load_current_cover(cx);
+                            p.restore_lyrics(cx);
+                            p.shell.as_mut().unwrap().status="正在播放匹配的本地音频".into();
+                        }else{s.status=e}
+                    }
                     Ok((mut a, track)) if switch.is_some() => {
                         let Some(old) = p.audio.as_mut() else { return };
                         if !old.queue.current().is_some_and(|t| t.url == track.url) {
@@ -306,7 +444,7 @@ impl Player {
                         s.save();
                     }
                     Ok((a, track)) => {
-                        p.install(a, queue, paused);
+                        p.install(a, queue, paused,cx);
                         if !smoke {
                             lookup = Some(track)
                         }
