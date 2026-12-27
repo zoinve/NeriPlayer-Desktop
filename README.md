@@ -90,7 +90,8 @@
 
 | 系统 | 文件 | 安装或启动 |
 | --- | --- | --- |
-| Windows 10/11 x64 | `NeriPlayer-Native-0.1.0-win-x64.zip` | 完整解压后运行 `NeriPlayer.exe` |
+| Windows 10/11 x64 安装版 | `NeriPlayer-Native-0.1.0-win-x64-Setup.exe` | 双击运行安装向导 |
+| Windows 10/11 x64 便携版 | `NeriPlayer-Native-0.1.0-win-x64.zip` | 完整解压后运行 `NeriPlayer.exe` |
 | Linux x86_64 | `neriplayer-native_0.1.0_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.0_amd64.deb` |
 | Linux AArch64 | `neriplayer-native_0.1.0_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.0_arm64.deb` |
 

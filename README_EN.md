@@ -90,7 +90,8 @@ The name and icon are inspired by Kazamata Neri (风又音理), a character from
 
 | Platform | File | Start |
 | --- | --- | --- |
-| Windows 10/11 x64 | `NeriPlayer-Native-0.1.0-win-x64.zip` | Extract and run `NeriPlayer.exe` |
+| Windows 10/11 x64 installer | `NeriPlayer-Native-0.1.0-win-x64-Setup.exe` | Run the setup wizard |
+| Windows 10/11 x64 portable | `NeriPlayer-Native-0.1.0-win-x64.zip` | Extract and run `NeriPlayer.exe` |
 | Linux x86_64 | `neriplayer-native_0.1.0_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.0_amd64.deb` |
 | Linux AArch64 | `neriplayer-native_0.1.0_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.0_arm64.deb` |
 
