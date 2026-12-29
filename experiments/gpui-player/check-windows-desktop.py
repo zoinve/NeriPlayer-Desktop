@@ -182,7 +182,10 @@ async def check(root, restart):
         await until("F23 registered", lambda: not available())
         await asyncio.sleep(.8)
         if not restart:
-            for width, height in [(860, 600), (1410, 865)]:
+            scale = user.GetDpiForWindow(h) / 96
+            for logical_width, logical_height in [(860, 600), (1410, 865)]:
+                width = min(round(logical_width * scale), user.GetSystemMetrics(0) - 60)
+                height = min(round(logical_height * scale), user.GetSystemMetrics(1) - round(100 * scale))
                 assert user.SetWindowPos(h, -1, 30, 30, width, height, 0x40)
                 await asyncio.sleep(.85)
                 r = w.RECT()
@@ -194,11 +197,11 @@ async def check(root, restart):
                 assert all(user.WindowFromPoint(w.POINT(origin.x+x,origin.y+y)) == h
                            for x in range(10, r.right, 60) for y in range(10, r.bottom, 60))
                 image = ImageGrab.grab((origin.x, origin.y, origin.x+r.right, origin.y+r.bottom))
-                assert abs(r.right - width) < 40 and abs(r.bottom - height) < 70
+                assert abs(r.right - width) < 40*scale and abs(r.bottom - height) < 70*scale, (r.right,r.bottom,width,height)
                 assert len(image.resize((100, 60)).getcolors(6000)) > 60
                 image.save(output / f"window-{width}.png")
                 print("PASS resized client", r.right, r.bottom)
-                if width == 1410:
+                if logical_width == 1410:
                     await check_chrome(h, root, origin, r.right)
             user.SetWindowPos(h, -2, 0, 0, 0, 0, 3)
             user.ShowWindow(h, 6)
