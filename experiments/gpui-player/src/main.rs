@@ -74,6 +74,7 @@ impl Render for Player {
             flying = s.cover_flying();
             if (!s.expanded && slide == 0.) || self.audio.is_none() {
                 self.backdrop = Default::default();
+                self.controls.flow = Default::default();
                 self.controls.stop_spin();
                 return self
                     .client_view(win, cx)
@@ -176,6 +177,7 @@ impl Render for Player {
                 .is_none_or(|s| s.needs_player_frame(audio.engine.is_playing))
                 || audio.lyrics.browsing()
                 || audio.ended
+                || audio.stall_pending
             {
                 win.request_animation_frame();
             }
@@ -314,6 +316,7 @@ impl Render for Player {
                     row[12] += 1. - slide;
                 }
             }
+            self.controls.sync_track(audio, !flying && slide == 1., win);
             if self.shell.as_ref().is_some_and(|s| s.state.player_ui.disc) {
                 self.controls
                     .spin(w, h, dy, win.scale_factor(), audio.engine.is_playing);

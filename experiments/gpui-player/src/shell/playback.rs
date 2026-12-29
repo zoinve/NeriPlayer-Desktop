@@ -2,6 +2,13 @@ use super::*;
 use neri_model::TrackSource;
 use neri_playback::queue::PlayQueue;
 
+#[derive(Clone, Copy)]
+enum Open {
+    Track,
+    Quality(usize),
+    Recover(u64), // paused engine transition, invalidated by a seek or resume
+}
+
 impl Shell {
     fn local_copy(&self, t: &TrackInfo) -> Option<TrackInfo> {
         if !self.state.prefs.local_fallback || t.source != TrackSource::Netease {
@@ -84,6 +91,7 @@ impl Player {
         if a.queue.detached() && queue.current().is_some()
             || (if forward { queue.next() } else { queue.prev() }).is_some()
         {
+            self.controls.flow.intent = queue.current().map(|t| (t.url.clone(), forward));
             self.open_queue(queue, false, cx);
         }
     }
@@ -141,6 +149,18 @@ impl Player {
         s.finish_listen(false);
         s.flush_meter(true, false);
         a.queue = queue.into();
+        // Keep the visible art (including its palette and blurred texture) until
+        // the next cover resolves. Do this before crossfade takes the old engine.
+        if a.cover.is_none()
+            && a.queue
+                .current()
+                .and_then(|t| t.cover_url.as_deref())
+                .and_then(crate::artwork::address)
+                .is_some()
+        {
+            a.cover = self.audio.as_mut().and_then(|old| old.cover.take());
+            a.cover_request = Some(std::sync::Arc::new(()));
+        }
         if let Some(old) = &mut self.audio
             && old.queue.heartbeat.is_some()
             && !a.queue.shuffle
@@ -228,7 +248,26 @@ impl Player {
         position: u64,
         cx: &mut Context<Self>,
     ) {
-        self.open_level(queue, paused, position, None, cx)
+        self.open_level(queue, paused, position, Open::Track, cx)
+    }
+    pub(super) fn recover_stream(&mut self, manual: bool, cx: &mut Context<Self>) {
+        let Some(a) = self.audio.as_mut() else { return };
+        let Some(position) = a.stalled else { return };
+        let Some(track) = a.queue.current().cloned() else {
+            return;
+        };
+        a.stall_pending = false;
+        if !manual
+            && a.recovered
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
+        {
+            self.shell.as_mut().unwrap().status = "音频流再次中断，点击播放重试".into();
+            return;
+        }
+        let transition = a.engine.transition_generation();
+        let mut source = PlayQueue::new();
+        source.set_tracks(vec![track], 0);
+        self.open_level(source, false, position, Open::Recover(transition), cx);
     }
     pub(super) fn switch_level(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(a) = &self.audio else { return };
@@ -244,14 +283,14 @@ impl Player {
         if a.queue.detached() {
             source.set_tracks(vec![t.clone()], 0);
         }
-        self.open_level(source, true, 0, Some(i), cx)
+        self.open_level(source, true, 0, Open::Quality(i), cx)
     }
     fn open_level(
         &mut self,
         mut queue: PlayQueue,
         paused: bool,
         position: u64,
-        switch: Option<usize>,
+        operation: Open,
         cx: &mut Context<Self>,
     ) {
         let s = self.shell.as_mut().unwrap();
@@ -304,6 +343,12 @@ impl Player {
         }
         let token = s.token();
         let api = s.cloud.session.clone();
+        let switch = if let Open::Quality(i) = operation {
+            Some(i)
+        } else {
+            None
+        };
+        let recovering = matches!(operation, Open::Recover(_));
         let level = switch.unwrap_or_else(|| s.state.sound.level(&track.source));
         let quality = s
             .state
@@ -317,7 +362,11 @@ impl Player {
         let smoke = s.smoke;
         let mods = s.mods.service.clone();
         s.resolving = true;
-        s.status = format!("正在连接 · {}", track.title);
+        s.status = if recovering {
+            format!("正在恢复播放 · {}", track.title)
+        } else {
+            format!("正在连接 · {}", track.title)
+        };
         cx.spawn(async move |this, cx| {
             // Coalesce rapid skips before starting an HTTP range reader and decoder.
             cx.background_executor()
@@ -346,11 +395,12 @@ impl Player {
                             if switch == Some(4) {
                                 return Err("测试音源不可用".into());
                             }
-                            let port = std::env::var("NERI_TEST_PORT")
+                            let port = std::env::var("NERI_STALL_PORT").or_else(|_|std::env::var("NERI_TEST_PORT"))
                                 .ok()
                                 .and_then(|p| p.parse::<u16>().ok())
                                 .ok_or("没有本地测试服务")?;
-                            format!("http://127.0.0.1:{port}/signal.wav")
+                            let name=if recovering {"renewed"}else{"signal"};
+                            format!("http://127.0.0.1:{port}/{name}.wav")
                         } else if let Some(id) = id {
                             let api = match api {
                                 Some(a) => a,
@@ -404,14 +454,12 @@ impl Player {
                                 referer.clone(),
                                 track.duration_ms,
                                 0.,
+                                position,
                             )
                             .ok()
                         })
                         .ok_or("音频流打开失败")?;
                     a.engine.pause();
-                    if position > 0 {
-                        a.seek(position);
-                    }
                     Ok::<_, String>((a, track))
                 })
                 .await;
@@ -422,7 +470,17 @@ impl Player {
                     return;
                 }
                 s.resolving = false;
+                if let Open::Recover(transition) = operation
+                    && (s.lan.active() || !p.audio.as_ref().is_some_and(|a|
+                        a.stalled==Some(position) && a.engine.transition_generation()==transition
+                        && !a.engine.is_playing)) {
+                    s.status.clear();
+                    return;
+                }
                 match result {
+                    Err(e) if recovering => {
+                        s.status = format!("{e}，点击播放重试");
+                    }
                     Err(e) => {
                         if switch.is_none() && matches!(e.as_str(),"该歌曲仅提供试听"|"当前账号无法播放这首歌")
                             && let Some(local)=queue.current().and_then(|t|s.local_copy(t))
@@ -434,19 +492,22 @@ impl Player {
                             p.shell.as_mut().unwrap().status="正在播放匹配的本地音频".into();
                         }else{s.status=e}
                     }
-                    Ok((mut a, track)) if switch.is_some() => {
+                    Ok((mut a, track)) if switch.is_some() || recovering => {
                         let Some(old) = p.audio.as_mut() else { return };
                         if !old.queue.current().is_some_and(|t| t.url == track.url) {
                             return;
                         }
-                        let playing = old.engine.is_playing;
+                        let playing = recovering || old.engine.is_playing;
                         let pos = old.engine.position_ms();
-                        if pos > 0 {
+                        if recovering {
+                            a.recovered=Some(std::time::Instant::now());
+                        } else if pos > 0 {
                             a.seek(pos)
                         }
                         std::mem::swap(&mut a.queue, &mut old.queue);
                         std::mem::swap(&mut a.lyrics, &mut old.lyrics);
                         a.cover = old.cover.take();
+                        a.cover_request=old.cover_request.take();
                         s.apply(&mut a);
                         if let Some(device) = s.state.sound.output.clone()
                             && let Ok(req) = a.engine.request_output_device(Some(device))
@@ -461,9 +522,11 @@ impl Player {
                             a.engine.resume()
                         }
                         *old = a;
-                        s.state.sound.commit_level(&track.source, level);
                         s.status.clear();
-                        s.save();
+                        if !recovering {
+                            s.state.sound.commit_level(&track.source, level);
+                            s.save();
+                        }
                     }
                     Ok((a, track)) => {
                         p.install(a, queue, paused,cx);

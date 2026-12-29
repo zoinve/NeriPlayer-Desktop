@@ -161,12 +161,16 @@ pub struct Audio {
     pub queue: SessionQueue,
     pub lyrics: crate::local::Lyrics,
     pub cover: Option<crate::artwork::Cover>,
+    pub cover_request: Option<std::sync::Arc<()>>,
     last_query: Instant,
-    pending: Option<(u64, Receiver<bool>)>,
+    pending: Option<(u64, u64, Receiver<bool>)>,
     pub peak: f32,
     visual: VisualClock,
     pub raw: f32,
     pub ended: bool,
+    pub stalled: Option<u64>,
+    pub stall_pending: bool,
+    pub recovered: Option<Instant>,
     pub managed: bool,
     pub lan_seek: Option<tokio::sync::mpsc::Sender<u64>>,
     pub fade: Option<(std::sync::Arc<()>, bool)>,
@@ -191,7 +195,7 @@ impl Audio {
         let client = crate::shell::http()
             .connect_timeout(Duration::from_secs(8))
             .build()?;
-        Self::open_with_client(client, url, referer, duration, volume)
+        Self::open_with_client(client, url, referer, duration, volume, 0)
     }
     pub fn open_with_client(
         client: reqwest::Client,
@@ -199,6 +203,7 @@ impl Audio {
         referer: String,
         duration: u64,
         volume: f32,
+        position: u64,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         use neri_playback::remote::RemoteAudioSource;
         use std::sync::{Arc, atomic::AtomicU64};
@@ -224,7 +229,7 @@ impl Audio {
         );
         let mut engine = PlayerEngine::with_playback_generation(generation);
         engine.set_volume(volume);
-        engine.play_remote_at(reader, 0, 0, 0)?;
+        engine.play_remote_at(reader, duration, position, 0)?;
         eprintln!(
             "HTTP ready_ms={} duration_ms={}",
             started.elapsed().as_millis(),
@@ -294,6 +299,7 @@ impl Audio {
             queue: queue.into(),
             lyrics,
             cover,
+            cover_request: None,
             last_query: Instant::now(),
             pending: None,
             peak: 0.,
@@ -303,6 +309,9 @@ impl Audio {
             lan_seek: None,
             fade: None,
             ended: false,
+            stalled: None,
+            stall_pending: false,
+            recovered: None,
         }
     }
 
@@ -360,6 +369,8 @@ impl Audio {
         self.seek_local(ms)
     }
     pub fn seek_local(&mut self, ms: u64) {
+        self.stalled = None;
+        self.stall_pending = false;
         match self.engine.request_seek(ms, 0) {
             Ok(request) => {
                 std::thread::spawn(move || {
@@ -374,26 +385,45 @@ impl Audio {
 
     pub fn tick(&mut self) -> f32 {
         self.engine.take_output_removed_pause();
-        if let Some((generation, rx)) = self.pending.take() {
+        if let Some((transition, generation, rx)) = self.pending.take() {
             match rx.try_recv() {
-                Ok(true) if generation == self.engine.transition_generation() => {
-                    self.engine.mark_ended(generation);
-                    if self.managed {
-                        self.ended = true;
+                Ok(true)
+                    if self.engine.is_playing
+                        && transition == self.engine.transition_generation()
+                        && Some(generation) == self.engine.loaded_generation() =>
+                {
+                    let pos = self.engine.position_ms();
+                    if self.managed
+                        && self.streaming()
+                        && self.lan_seek.is_none()
+                        && (self.engine.lost_output_session(Some(generation))
+                            || premature_eof(pos, self.engine.duration_ms))
+                    {
+                        self.stalled = Some(pos);
+                        self.stall_pending = true;
+                        self.engine.pause();
                     } else {
-                        self.advance(true);
+                        self.engine.mark_ended(transition);
+                        if self.managed {
+                            self.ended = true;
+                        } else {
+                            self.advance(true);
+                        }
                     }
                 }
-                Err(TryRecvError::Empty) => self.pending = Some((generation, rx)),
+                Err(TryRecvError::Empty) => self.pending = Some((transition, generation, rx)),
                 _ => {}
             }
         }
         if self.pending.is_none() && self.last_query.elapsed() >= Duration::from_millis(200) {
             self.last_query = Instant::now();
-            self.pending = self
-                .engine
-                .begin_finished_query()
-                .map(|rx| (self.engine.transition_generation(), rx));
+            self.pending = self.engine.begin_finished_query().and_then(|rx| {
+                Some((
+                    self.engine.transition_generation(),
+                    self.engine.loaded_generation()?,
+                    rx,
+                ))
+            });
         }
         if let Some(signal) = SharedAudioLevel::try_snapshot(&self.engine.shared_audio_level) {
             self.peak = self.peak.max(signal.0);
@@ -407,6 +437,28 @@ impl Audio {
             self.engine.is_playing,
             self.engine.speed as f64,
         )
+    }
+}
+
+// Same end tolerance as the Tauri playback ticker, including unknown-length streams.
+fn premature_eof(position: u64, duration: u64) -> bool {
+    duration != 0
+        && position.saturating_add(5000) < duration
+        && position.saturating_mul(100) / duration < 98
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::premature_eof;
+
+    #[test]
+    fn only_restart_known_streams_outside_both_end_tolerances() {
+        assert!(!premature_eof(10_000, 0));
+        assert!(!premature_eof(0, 4_000));
+        assert!(premature_eof(94_999, 100_000));
+        assert!(!premature_eof(95_000, 100_000));
+        assert!(premature_eof(979_999, 1_000_000));
+        assert!(!premature_eof(980_000, 1_000_000));
     }
 }
 

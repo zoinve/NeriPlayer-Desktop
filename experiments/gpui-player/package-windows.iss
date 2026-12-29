@@ -1,5 +1,5 @@
 #define Product "NeriPlayer Native (GPUI)"
-#define Version "0.1.0"
+#define Version "0.1.1"
 [Setup]
 AppId=io.neriplayer.Native
 AppName={#Product}

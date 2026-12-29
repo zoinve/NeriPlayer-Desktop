@@ -16,8 +16,8 @@ fn main() {
         let mut source = String::from("1 ICON \"../../src-tauri/icons/icon.ico\"\n");
         source.push_str(
             r#"1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,1,1,0
+PRODUCTVERSION 0,1,1,0
 FILETYPE 1
 BEGIN
   BLOCK "StringFileInfo"
@@ -25,9 +25,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "NeriPlayer Native"
-      VALUE "FileVersion", "0.1.0"
+      VALUE "FileVersion", "0.1.1"
       VALUE "ProductName", "NeriPlayer"
-      VALUE "ProductVersion", "0.1.0"
+      VALUE "ProductVersion", "0.1.1"
       VALUE "OriginalFilename", "NeriPlayer.exe"
     END
   END

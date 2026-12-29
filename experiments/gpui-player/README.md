@@ -1,8 +1,10 @@
-# NeriPlayer Native 0.1.0
+# NeriPlayer Native 0.1.1
 
-[下载原生版](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.0) · [界面验收记录](UI-CHECKLIST.md) · [迁移清单](MIGRATION.md)
+[下载原生版](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.1) · [界面验收记录](UI-CHECKLIST.md) · [迁移清单](MIGRATION.md)
 
-Windows x64 解压 ZIP 后运行 `NeriPlayer.exe`。Linux 在下载目录运行 `sudo apt install ./neriplayer-native_0.1.0_$(dpkg --print-architecture).deb`，然后从应用菜单打开「NeriPlayer 原生版」。支持 `amd64` 与 `arm64`，需要 glibc 2.39 或更新版本、Wayland 和 Vulkan 驱动。原生版使用独立配置，首次使用请重新登录和添加本地音乐目录。
+Windows x64 运行 `Setup.exe` 安装，或解压 ZIP 后运行 `NeriPlayer.exe`。Linux 在下载目录运行 `sudo apt install ./neriplayer-native_0.1.1_$(dpkg --print-architecture).deb`，然后从应用菜单打开「NeriPlayer 原生版」。支持 `amd64` 与 `arm64`，需要 glibc 2.39 或更新版本、Wayland 和 Vulkan 驱动。原生版使用独立配置，首次使用请重新登录和添加本地音乐目录。
+
+播放页切歌时，标题与作者交叉淡入，封面根据上一首、下一首的方向滑动。若新封面仍在下载，保留原封面和背景，图片就绪后再切换。
 
 ## MateBook 播放页开销对比
 
@@ -17,6 +19,14 @@ CPU 以单核 100% 计。GPU 按 MSM 驱动 `fdinfo` 的 `drm-client-id` 去重�
 ## Windows 桌面集成回归
 
 用 Windows 调试版或 Release 版运行 `python -X utf8 check-windows-desktop.py <客户端.exe> <证据目录>`。依赖 Pillow、winrt-Windows.Media.Control、winrt-Windows.Media、winrt-Windows.Foundation.Collections。需可见桌面和空闲的 F23。脚本在临时配置中生成两段静音 WAV，截取两种窗口尺寸，最小化后触发 F23，并通过系统媒体会话控制播放、切歌，再关闭和重启进程核对队列位置。托盘注册和释放通过 `Shell_NotifyIconGetRect` 核验，左键和中键通过向本进程窗口投递托盘回调测试。日志和截图在证据目录中。
+
+## 在线音频断流回归
+
+`python -X utf8 check-stream-recovery.py <调试版客户端路径>` 在临时目录生成静音 WAV，由本机 HTTP Range 服务模拟播放地址过期。旧地址在分段读取时返回 403，检查客户端是否重新取流、保留队列并从断流处继续。无需登录。此项模拟唤醒后的断流，不触发系统休眠。
+
+Linux 测试需要按实时速率播放的音频输出。ALSA `null` 会快速消耗整首音频，可能在检查恢复位置前就自然切歌。
+
+已知时长的在线歌曲在距结尾超过 5 秒、进度不足 98% 时提前耗尽，会用当前音质重新请求播放地址。恢复失败或恢复后 10 秒内再次断流，保留当前曲目，点击播放可重试。
 
 ## Windows 网易云实机回归
 

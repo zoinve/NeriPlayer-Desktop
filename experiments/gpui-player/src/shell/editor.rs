@@ -362,11 +362,23 @@ impl Player {
         let key = t.url.clone();
         let url = t.cover_url.clone();
         let local = t.source == neri_model::TrackSource::Local;
+        let request = std::sync::Arc::new(());
+        self.audio.as_mut().unwrap().cover_request = Some(request.clone());
+        let delayed = self.shell.as_ref().is_some_and(|s| s.smoke)
+            && url.as_deref() == Some("https://fixture.music.126.net/delayed.png");
         cx.spawn(async move |this, cx| {
+            if delayed {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(750))
+                    .await;
+            }
             let raw = url.clone();
             let cover = cx
                 .background_executor()
                 .spawn(async move {
+                    if delayed {
+                        return crate::artwork::local(Some("Benchmark.png"));
+                    }
                     let raw = raw.as_deref()?;
                     if crate::artwork::address(raw).is_some() {
                         crate::artwork::remote(raw)
@@ -379,12 +391,18 @@ impl Player {
                 .await;
             let _ = this.update(cx, |p, cx| {
                 if let Some(a) = p.audio.as_mut()
+                    && a.cover_request
+                        .as_ref()
+                        .is_some_and(|current| std::sync::Arc::ptr_eq(current, &request))
                     && a.queue
                         .current()
                         .is_some_and(|t| t.url == key && t.cover_url == url)
                 {
+                    a.cover_request = None;
                     a.cover = cover;
                     cx.notify()
+                } else if delayed {
+                    println!("PASS ignored stale delayed cover after rapid navigation");
                 }
             });
         })

@@ -4031,7 +4031,7 @@ dependencies = [
 
 [[package]]
 name = "neri-gpui-probe"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ashpd 0.13.13",
  "async-channel",

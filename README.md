@@ -86,14 +86,14 @@
 
 ## 下载安装
 
-[下载原生版 0.1.0](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.0)。这个版本使用 GPUI 界面和 Rust 播放引擎，在 **Assets** 中按系统选择一个文件：
+[下载原生版 0.1.1](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.1)。这个版本使用 GPUI 界面和 Rust 播放引擎，在 **Assets** 中按系统选择一个文件：
 
 | 系统 | 文件 | 安装或启动 |
 | --- | --- | --- |
-| Windows 10/11 x64 安装版 | `NeriPlayer-Native-0.1.0-win-x64-Setup.exe` | 双击运行安装向导 |
-| Windows 10/11 x64 便携版 | `NeriPlayer-Native-0.1.0-win-x64.zip` | 完整解压后运行 `NeriPlayer.exe` |
-| Linux x86_64 | `neriplayer-native_0.1.0_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.0_amd64.deb` |
-| Linux AArch64 | `neriplayer-native_0.1.0_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.0_arm64.deb` |
+| Windows 10/11 x64 安装版 | `NeriPlayer-Native-0.1.1-win-x64-Setup.exe` | 双击运行安装向导 |
+| Windows 10/11 x64 便携版 | `NeriPlayer-Native-0.1.1-win-x64.zip` | 完整解压后运行 `NeriPlayer.exe` |
+| Linux x86_64 | `neriplayer-native_0.1.1_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.1_amd64.deb` |
+| Linux AArch64 | `neriplayer-native_0.1.1_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.1_arm64.deb` |
 
 Linux 需要 glibc 2.39 或更新版本、Wayland 和 Vulkan。下载后可对照 `SHA256SUMS` 校验文件。原生版单独保存设置和队列，首次打开请登录账号或添加本地音乐目录。[查看构建与测试说明](experiments/gpui-player/README.md)。
 

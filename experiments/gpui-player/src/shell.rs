@@ -432,7 +432,7 @@ impl Shell {
                             && !p
                                 .audio
                                 .as_ref()
-                                .is_some_and(|a| a.engine.is_playing || a.ended)
+                                .is_some_and(|a| a.engine.is_playing || a.ended || a.stall_pending)
                         {
                             p.mod_requests(cx);
                             return;
@@ -1686,6 +1686,9 @@ impl Player {
             }
             CycleShuffle => self.cycle_shuffle(cx),
             Toggle if s.resolving => s.cancel_open(),
+            Toggle if self.audio.as_ref().is_some_and(|a| a.stalled.is_some()) => {
+                self.recover_stream(true, cx)
+            }
             Toggle if self.audio.is_none() && s.resume.available() => self.restore(cx),
             Toggle if self.audio.is_none() && matches!(s.page, Page::Netease | Page::Stats) => {
                 self.act(PlayCloud(0), cx)
@@ -1751,7 +1754,11 @@ impl Player {
                 s.observe(a);
                 s.measure_listen(a);
             }
-            if std::mem::take(&mut a.ended) {
+            if std::mem::take(&mut a.stall_pending) {
+                if !s.resolving && !s.lan.active() {
+                    self.recover_stream(false, cx);
+                }
+            } else if std::mem::take(&mut a.ended) {
                 s.finish_listen(true);
                 s.flush_meter(true, true);
                 if s.lan.active() {
@@ -1768,6 +1775,9 @@ impl Player {
         }
         if s.sleep.is_some_and(|d| std::time::Instant::now() >= d) {
             if let Some(a) = &mut self.audio {
+                if a.stalled.is_some() && s.resolving {
+                    s.cancel_open();
+                }
                 a.engine.pause();
             }
             s.sleep = None;
@@ -1832,6 +1842,31 @@ impl Player {
         }
         use self::Action::*;
         match self.phase {
+            0 if std::env::var_os("NERI_STALL_PORT").is_some() => {
+                let mut tracks = s.tracks[..2].to_vec();
+                tracks[0].source = neri_model::TrackSource::Netease;
+                tracks[0].id = "1234".into();
+                tracks[0].url = "netease:1234".into();
+                tracks[0].duration_ms = 120000;
+                self.play_set(tracks, 0, false, cx);
+                self.phase = 110;
+            }
+            110 if !s.resolving => {
+                let a = self.audio.as_ref().expect("test stream failed to load");
+                assert_eq!(a.queue.current_index, Some(0));
+                assert!(a.engine.is_playing, "{}", s.status);
+                if a.recovered
+                    .is_some_and(|at| at.elapsed() >= Duration::from_millis(500))
+                {
+                    assert!(a.engine.position_ms() > 2000);
+                    assert_eq!(a.queue.tracks.len(), 2);
+                    println!(
+                        "PASS renewed stream after premature EOF, same queue, resumed at {} ms",
+                        a.engine.position_ms()
+                    );
+                    cx.quit();
+                }
+            }
             0 => {
                 assert!(s.visible.len() >= 2);
                 s.verify_config();
@@ -2062,9 +2097,13 @@ impl Player {
                     return;
                 }
                 if std::env::var_os("NERI_PLAYERCOMMENTS_CAPTURE").is_some()
+                    || std::env::var_os("NERI_TRACKFLOW_CAPTURE").is_some()
                     || std::env::var_os("NERI_MIXER_CAPTURE").is_some()
                 {
                     self.act(Go(Page::Library), cx);
+                    if std::env::var_os("NERI_TRACKFLOW_CAPTURE").is_some() {
+                        self.act(Play(0), cx);
+                    }
                     self.act(Expand, cx);
                     self.phase = 94;
                     return;
@@ -2464,7 +2503,45 @@ impl Player {
                 self.act(Preferences(settings::Tab::Player), cx);
                 self.phase = 34;
             }
-            94 if s.sheet.progress == 1. => {
+            114 if self.audio.as_ref().is_some_and(|a| a.raw > 0.28) => {
+                let a = self.audio.as_ref().unwrap();
+                assert!(a.cover.is_some() && a.cover_request.is_some());
+                self.act(Next(false), cx);
+                self.act(Next(true), cx);
+                self.phase = 113;
+            }
+            113 if self.audio.as_ref().is_some_and(|a| a.raw > 0.32) => {
+                let a = self.audio.as_ref().unwrap();
+                assert!(a.cover.is_some() && a.cover_request.is_some());
+                println!("PASS delayed cover retained image and palette while waiting");
+                self.phase = 111;
+            }
+            111 if self.controls.flow.finished(true) => {
+                println!(
+                    "PASS next cover and metadata crossfade: {} intermediate frames",
+                    self.controls.flow.samples
+                );
+                self.act(Next(false), cx);
+                self.phase = 112;
+            }
+            112 if self.controls.flow.finished(false) => {
+                println!(
+                    "PASS previous cover and metadata crossfade: {} intermediate frames",
+                    self.controls.flow.samples
+                );
+                gpui_renderer_wgpu::CAPTURE.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.phase = 3;
+            }
+            94 if s.sheet.progress == 1. && !s.cover_flying() => {
+                if std::env::var_os("NERI_TRACKFLOW_CAPTURE").is_some() {
+                    let a = self.audio.as_mut().unwrap();
+                    assert!(a.cover.is_some());
+                    a.queue.list.tracks[1].cover_url =
+                        Some("https://fixture.music.126.net/delayed.png".into());
+                    self.act(Next(true), cx);
+                    self.phase = 114;
+                    return;
+                }
                 if std::env::var_os("NERI_MIXER_CAPTURE").is_some() {
                     self.act(More, cx);
                     self.act(Subpage(sheet::View::Karaoke), cx);

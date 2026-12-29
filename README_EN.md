@@ -86,14 +86,14 @@ The name and icon are inspired by Kazamata Neri (风又音理), a character from
 
 ## Download and install
 
-[Native 0.1.0](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.0) uses GPUI and the Rust playback engine. Choose one file under **Assets**:
+[Native 0.1.1](https://github.com/zoinve/NeriPlayer-Desktop/releases/tag/native-v0.1.1) uses GPUI and the Rust playback engine. Choose one file under **Assets**:
 
 | Platform | File | Start |
 | --- | --- | --- |
-| Windows 10/11 x64 installer | `NeriPlayer-Native-0.1.0-win-x64-Setup.exe` | Run the setup wizard |
-| Windows 10/11 x64 portable | `NeriPlayer-Native-0.1.0-win-x64.zip` | Extract and run `NeriPlayer.exe` |
-| Linux x86_64 | `neriplayer-native_0.1.0_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.0_amd64.deb` |
-| Linux AArch64 | `neriplayer-native_0.1.0_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.0_arm64.deb` |
+| Windows 10/11 x64 installer | `NeriPlayer-Native-0.1.1-win-x64-Setup.exe` | Run the setup wizard |
+| Windows 10/11 x64 portable | `NeriPlayer-Native-0.1.1-win-x64.zip` | Extract and run `NeriPlayer.exe` |
+| Linux x86_64 | `neriplayer-native_0.1.1_amd64.deb` | `sudo apt install ./neriplayer-native_0.1.1_amd64.deb` |
+| Linux AArch64 | `neriplayer-native_0.1.1_arm64.deb` | `sudo apt install ./neriplayer-native_0.1.1_arm64.deb` |
 
 Linux requires glibc 2.39+, Wayland and Vulkan. Check the package against `SHA256SUMS`. The native app stores its own settings and queue. [Build and test notes](experiments/gpui-player/README.md).
 

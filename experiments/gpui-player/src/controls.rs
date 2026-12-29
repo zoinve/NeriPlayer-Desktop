@@ -4,6 +4,116 @@ use image::{Frame, Rgba, RgbaImage};
 use std::{collections::HashMap, sync::Arc};
 
 type Texture = Arc<RenderImage>;
+struct Deck {
+    url: String,
+    id: String,
+    art: Texture,
+    title: String,
+    artist: String,
+    album: String,
+}
+#[derive(Default)]
+pub struct TrackFlow {
+    current: Option<Deck>,
+    previous: Option<Deck>,
+    start: Option<std::time::Instant>,
+    art_start: Option<std::time::Instant>,
+    pub intent: Option<(String, bool)>,
+    sign: f32,
+    motion: f32,
+    fade: f32,
+    meta: f32,
+    pub samples: usize,
+}
+impl TrackFlow {
+    pub fn finished(&self, forward: bool) -> bool {
+        self.samples > 0 && self.previous.is_none() && self.sign == if forward { 1. } else { -1. }
+    }
+}
+impl Controls {
+    pub fn sync_track(&mut self, a: &crate::audio::Audio, animate: bool, win: &mut Window) {
+        let Some(t) = a.queue.current() else {
+            self.flow = Default::default();
+            return;
+        };
+        let f = &mut self.flow;
+        let same = f
+            .current
+            .as_ref()
+            .is_some_and(|v| v.url == t.url && v.id == t.id);
+        let art = a
+            .cover
+            .as_ref()
+            .map(|c| c.image.clone())
+            .unwrap_or_else(|| self.cover.clone());
+        if !same {
+            let forward = f
+                .intent
+                .take()
+                .filter(|(key, _)| key == &t.url)
+                .is_none_or(|(_, forward)| forward);
+            f.previous = f.current.take().filter(|_| animate);
+            f.sign = if forward { 1. } else { -1. };
+            f.samples = 0;
+            f.start = f.previous.as_ref().map(|_| std::time::Instant::now());
+            f.art_start = None;
+            f.current = Some(Deck {
+                url: t.url.clone(),
+                id: t.id.clone(),
+                art: art.clone(),
+                title: String::new(),
+                artist: String::new(),
+                album: String::new(),
+            });
+        }
+        let deck = f.current.as_mut().unwrap();
+        deck.art = art;
+        deck.title.clone_from(&t.title);
+        deck.artist.clear();
+        deck.artist
+            .push_str(crate::shell::song_row::artist(&t.artist));
+        deck.album.clear();
+        deck.album.push_str(crate::shell::song_row::album(&t.album));
+        if !a.queue.detached()
+            && let Some(i) = a.queue.current_index
+        {
+            use std::fmt::Write;
+            if !deck.album.is_empty() {
+                deck.album.push_str(" · ");
+            }
+            let _ = write!(deck.album, "{}/{}", i + 1, a.queue.tracks.len());
+        }
+        if let Some(start) = f.start {
+            let meta_ms = start.elapsed().as_secs_f32() * 1000.;
+            let waiting = a.cover_request.is_some();
+            let ms = if waiting {
+                0.
+            } else {
+                f.art_start
+                    .get_or_insert_with(std::time::Instant::now)
+                    .elapsed()
+                    .as_secs_f32()
+                    * 1000.
+            };
+            if ms >= 620. || !animate {
+                f.previous = None;
+                f.start = None;
+                return;
+            }
+            let ease =
+                |duration: f32| crate::shell::ease((ms / duration).min(1.), [0.25, 0.1, 0.25, 1.]);
+            f.motion = crate::shell::ease(ms / 620., [0.22, 1., 0.36, 1.]);
+            f.fade = ease(300.);
+            f.meta = crate::shell::ease((meta_ms / 220.).min(1.), [0.25, 0.1, 0.25, 1.]);
+            if ms > 5. && ms < 220. && f.meta > f.fade && f.fade > 0. && f.motion < 1. {
+                f.samples += 1;
+            }
+            if !waiting || meta_ms < 220. {
+                win.request_animation_frame();
+            }
+        }
+    }
+}
 pub(crate) fn svg_pixels(bytes: &[u8], side: u32) -> RgbaImage {
     let tree = resvg::usvg::Tree::from_data(bytes, &Default::default()).unwrap();
     let scale = side as f32 / tree.size().width();
@@ -73,6 +183,7 @@ impl Visibility {
     }
 }
 pub struct Controls {
+    pub flow: TrackFlow,
     angle: f32,
     last_frame: Option<std::time::Instant>,
     cover: Texture,
@@ -165,6 +276,7 @@ impl Controls {
             labels,
             angle: 0.,
             last_frame: None,
+            flow: Default::default(),
         }
     }
     pub fn spin(&mut self, w: f32, h: f32, dy: f32, scale: f32, playing: bool) {
@@ -213,6 +325,40 @@ impl Controls {
             .and_then(|a| a.cover.as_ref().map(|c| c.image.clone()))
             .unwrap_or_else(|| self.cover.clone());
         let cover = rect(cx - size / 2., y, size, size);
+        let layers = |width: f32| {
+            let picture = |img_src: Texture, off: f32, zoom: f32, alpha: f32| {
+                let margin = width * (1. - zoom) / 2.;
+                let node = img(img_src).size_full();
+                rect(margin + off, margin, width * zoom, width * zoom)
+                    .opacity(alpha)
+                    .child(if ui.disc {
+                        node.rounded_full()
+                    } else {
+                        node.rounded(px(24.))
+                    })
+            };
+            let flow = &self.flow;
+            let mut d = div().size_full().relative();
+            if let Some(old) = &flow.previous {
+                let p = flow.motion;
+                if flow.fade < 1. {
+                    d = d.child(picture(
+                        old.art.clone(),
+                        -18. * flow.sign * p,
+                        1. + 0.022 * p,
+                        1. - flow.fade,
+                    ));
+                }
+                d.child(picture(
+                    art.clone(),
+                    22. * flow.sign * (1. - p),
+                    0.972 + 0.028 * p,
+                    flow.fade,
+                ))
+            } else {
+                d.child(picture(art.clone(), 0., 1., 1.))
+            }
+        };
         let cover = if ui.disc {
             static RECORD: std::sync::OnceLock<Texture> = std::sync::OnceLock::new();
             let record = RECORD.get_or_init(|| {
@@ -247,13 +393,10 @@ impl Controls {
                 .child(img(record.clone()).size_full().rounded_full())
                 .child(
                     rect(size * 0.15, size * 0.15, size * 0.7, size * 0.7)
-                        .when(!flying, |d| d.child(img(art).size_full().rounded_full())),
+                        .when(!flying, |d| d.child(layers(size * 0.7))),
                 )
         } else {
-            cover
-                .rounded(px(24.))
-                .overflow_hidden()
-                .child(img(art).size_full().rounded(px(24.)))
+            cover.rounded(px(24.)).child(layers(size))
         };
         let mut page = div()
             .size_full()
@@ -376,15 +519,30 @@ impl Controls {
                                 13.,
                             ),
                         };
-                        page = page.child(
+                        let label_view = |label: String, opacity: f32| {
                             rect(x - label_width / 2., y - 15., label_width, 30.)
                                 .text_center()
                                 .truncate()
                                 .line_height(px(30.))
-                                .opacity(alpha)
+                                .opacity(alpha * opacity)
                                 .text_size(px(size * factor))
-                                .child(label),
-                        );
+                                .child(label)
+                        };
+                        let mut opacity = 1.;
+                        if let Some(old) = &self.flow.previous
+                            && self.flow.meta < 1.
+                        {
+                            let prior = match key {
+                                "title" => &old.title,
+                                "artist" => &old.artist,
+                                _ => &old.album,
+                            };
+                            if prior != &label {
+                                opacity = self.flow.meta;
+                                page = page.child(label_view(prior.clone(), 1. - opacity));
+                            }
+                        }
+                        page = page.child(label_view(label, opacity));
                         continue;
                     }
                     _ => {}
